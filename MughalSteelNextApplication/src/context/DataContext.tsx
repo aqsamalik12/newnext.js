@@ -75,11 +75,27 @@ function useCloudSection(
   seedKeys: React.MutableRefObject<Set<string>>
 ) {
   const initialised = useRef(false);
+  const initialValueRef = useRef<unknown>(value);
   useEffect(() => {
     if (!ready) return;
     if (!initialised.current) {
       initialised.current = true;
       if (seedKeys.current.has(key)) {
+        scheduleRemotePush(key, value, 120);
+        return;
+      }
+      // The user may have edited this section while the initial Supabase
+      // pull was still in flight. In that case the value differs from the
+      // locally cached snapshot we started with, so push it now instead of
+      // silently keeping the edit only in this browser.
+      let changedBeforeReady = false;
+      try {
+        changedBeforeReady = JSON.stringify(value) !== JSON.stringify(initialValueRef.current);
+      } catch {
+        changedBeforeReady = true;
+      }
+      initialValueRef.current = value;
+      if (changedBeforeReady) {
         scheduleRemotePush(key, value, 120);
       }
       return;
