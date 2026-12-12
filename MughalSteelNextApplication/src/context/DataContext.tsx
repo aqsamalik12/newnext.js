@@ -77,7 +77,18 @@ function useCloudSection(
   const initialised = useRef(false);
   const initialValueRef = useRef<unknown>(value);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready) {
+      // Record edits made before the initial pull finishes so the merge step
+      // can prefer this browser's newer copy instead of overwriting it.
+      let changedBeforeReady = false;
+      try {
+        changedBeforeReady = JSON.stringify(value) !== JSON.stringify(initialValueRef.current);
+      } catch {
+        changedBeforeReady = true;
+      }
+      if (changedBeforeReady) markCloudLocalChange(key);
+      return;
+    }
     if (!initialised.current) {
       initialised.current = true;
       if (seedKeys.current.has(key)) {
