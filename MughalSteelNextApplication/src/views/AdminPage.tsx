@@ -94,7 +94,7 @@ export const AdminPage: React.FC = () => {
     whatIsYourProject, addWhatIsYourProjectItem, updateWhatIsYourProjectItem, deleteWhatIsYourProjectItem,
     addProjectDesign, updateProjectDesign, deleteProjectDesign,
     addSubcategory, updateSubcategory, deleteSubcategory,
-    contactMessages, updateContactMessageStatus,
+    contactMessages, updateContactMessageStatus, deleteContactMessage,
     activityLogs, addActivityLog,
     fetchQuotes, fetchOrders, fetchContactMessages
   } = useData();
@@ -3667,7 +3667,7 @@ export const AdminPage: React.FC = () => {
                     setProjectForm({
                       title: '',
                       slug: '',
-                      category: 'Main Gates',
+                      category: categories[0]?.name || 'Housing Society',
                       shortDescription: 'High-definition architectural steel fabrication and site installation photography.',
                       projectType: 'Residential Luxury Villa',
                       clientType: 'Private Residence',
@@ -3697,7 +3697,7 @@ export const AdminPage: React.FC = () => {
                   className="px-4 py-2.5 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-lg hover:brightness-110 shrink-0"
                 >
                   <Plus className="w-4 h-4 text-brand-dark" />
-                  <span>Add Portfolio Album</span>
+                  <span>Add Portfolio Project</span>
                 </button>
               </div>
             </div>
@@ -4044,19 +4044,33 @@ export const AdminPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3.5 text-right">
-                        {m.status === 'unread' ? (
-                          <button 
+                        <div className="flex items-center justify-end gap-2">
+                          {m.status === 'unread' ? (
+                            <button 
+                              onClick={() => {
+                                updateContactMessageStatus(m.id, 'read');
+                                addActivityLog('MESSAGE_READ', `Marked message from ${m.name} as read`);
+                              }}
+                              className="px-2.5 py-1 bg-brand-gold/10 hover:bg-brand-gold hover:text-brand-dark text-brand-gold border border-brand-gold/40 rounded text-[10px] font-bold transition cursor-pointer"
+                            >
+                              Mark Read
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-slate-500 uppercase font-mono">Resolved</span>
+                          )}
+                          <button
                             onClick={() => {
-                              updateContactMessageStatus(m.id, 'read');
-                              addActivityLog('MESSAGE_READ', `Marked message from ${m.name} as read`);
+                              if (window.confirm(`Delete message from "${m.name}"?`)) {
+                                deleteContactMessage(m.id);
+                                addActivityLog('MESSAGE_DELETED', `Deleted message from ${m.name}`);
+                              }
                             }}
-                            className="px-2.5 py-1 bg-brand-gold/10 hover:bg-brand-gold hover:text-brand-dark text-brand-gold border border-brand-gold/40 rounded text-[10px] font-bold transition cursor-pointer"
+                            title="Delete Message"
+                            className="p-1.5 text-slate-500 hover:text-red-400 hover:bg-red-500/10 rounded transition cursor-pointer"
                           >
-                            Mark Read
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        ) : (
-                          <span className="text-[10px] text-slate-500 uppercase font-mono">Resolved</span>
-                        )}
+                        </div>
                       </td>
                     </tr>
                   ))}

@@ -141,6 +141,7 @@ interface DataContextType {
   contactMessages: ContactMessage[];
   addContactMessage: (msg: Omit<ContactMessage, 'id' | 'createdAt' | 'status'>) => Promise<ContactMessage>;
   updateContactMessageStatus: (id: string, status: ContactMessage['status']) => Promise<void>;
+  deleteContactMessage: (id: string) => Promise<void>;
   activityLogs: ActivityLog[];
   addActivityLog: (action: string, details?: string) => Promise<void>;
   addProduct: (product: Omit<Product, 'id' | 'createdAt' | 'reviews' | 'rating'>) => Promise<Product>;
@@ -1189,6 +1190,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setContactMessages(prev => prev.map(m => m.id === id ? { ...m, status } : m));
   };
 
+  const deleteContactMessage = async (id: string) => {
+    const updated = contactMessages.filter(m => m.id !== id);
+    setContactMessages(updated);
+    markCloudLocalChange('contact_messages');
+    void pushRemoteState('contact_messages', updated);
+  };
+
   const addActivityLog = async (action: string, details?: string) => {
     const newLog: ActivityLog = {
       id: `log-${Date.now()}`,
@@ -1885,6 +1893,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       addContactMessage,
       updateContactMessageStatus,
+      deleteContactMessage,
       activityLogs,
       addActivityLog,
       addProduct,
