@@ -1413,7 +1413,13 @@ export const AdminPage: React.FC = () => {
     if (!managingDesignsCategory) return;
     const targetSubcatId = managingSubcategory ? managingSubcategory.id : undefined;
     if (window.confirm(`Are you sure you want to remove design "${designTitle}" from ${managingDesignsCategory.category}?`)) {
-      await deleteProjectDesign(managingDesignsCategory.id, designId, targetSubcatId);
+      // deleteProjectDesign expects (category, subcategoryId, designId);
+      // passing the design id as the subcategory made the delete a no-op.
+      await deleteProjectDesign(
+        managingDesignsCategory.id,
+        targetSubcatId || designId,
+        designId
+      );
       addActivityLog('WIP_DESIGN_DELETED', `Deleted design "${designTitle}" from ${managingDesignsCategory.category}`);
       const refreshed = whatIsYourProject.find(w => w.id === managingDesignsCategory.id || w.category.toLowerCase() === managingDesignsCategory.category.toLowerCase());
       if (refreshed) {
