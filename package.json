@@ -1,0 +1,18 @@
+{
+  "name": "mughal-steel-project",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "MughalSteelFrontEndApplication"
+  ],
+  "scripts": {
+    "dev": "npm --prefix MughalSteelNextApplication run dev",
+    "dev:next": "npm --prefix MughalSteelNextApplication run dev",
+    "dev:vite": "npm --prefix MughalSteelFrontEndApplication run dev",
+    "build": "npm --prefix MughalSteelNextApplication run build",
+    "build:next": "npm --prefix MughalSteelNextApplication run build",
+    "build:vite": "npm --prefix MughalSteelFrontEndApplication run build",
+    "start": "npm --prefix MughalSteelNextApplication run start",
+    "preview": "npm --prefix MughalSteelFrontEndApplication run preview"
+  }
+}

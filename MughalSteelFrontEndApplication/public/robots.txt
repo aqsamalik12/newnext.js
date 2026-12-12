@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /admin
+Disallow: /account/
+Disallow: /account
+Disallow: /checkout/
+Disallow: /cart/
+Disallow: /private/
+
+Sitemap: https://mughalsteelfabrication.com/sitemap.xml

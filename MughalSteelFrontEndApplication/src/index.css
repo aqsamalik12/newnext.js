@@ -1,0 +1,606 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-primary: #070b12;
+    --text-primary: #f5f5f4;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    overflow-x: clip;
+    touch-action: manipulation;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* Zero 300ms Mobile Tap Delay */
+  button, a, input, select, textarea, [role="button"] {
+    touch-action: manipulation;
+  }
+
+  html.light {
+    --bg-primary: #f8f9fa;
+    --text-primary: #1e293b;
+  }
+
+  body {
+    min-height: 100vh;
+    overflow-x: clip;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    @apply bg-brand-dark text-stone-100 font-sans antialiased selection:bg-brand-gold selection:text-brand-dark;
+  }
+
+  #root {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow-x: clip;
+  }
+
+  html.light body {
+    background-color: #f8f9fa;
+    color: #1e293b;
+  }
+
+  html.light ::selection {
+    background-color: #d4af37;
+    color: #0f172a;
+  }
+
+  h1, h2, h3, h4, h5, h6, .heading-spaced {
+    @apply font-heading font-bold text-stone-100;
+    letter-spacing: 0.05em;
+    word-spacing: 0.12em;
+  }
+
+  html.light h1, html.light h2, html.light h3, html.light h4, html.light h5, html.light h6, html.light .heading-spaced {
+    color: #0f172a;
+  }
+}
+
+@layer components {
+  /* Premium Metallic Gold Button */
+  .btn-gold {
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3.5 border border-brand-gold bg-gradient-to-r from-brand-gold to-brand-gold-dark text-brand-dark font-heading font-bold tracking-wider text-xs uppercase transition-all duration-300 hover:brightness-110 hover:shadow-glow-gold active:scale-95 rounded-sm shadow-md cursor-pointer;
+  }
+
+  /* WhatsApp Action Button */
+  .btn-whatsapp {
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-bold tracking-wider text-xs uppercase transition-all duration-300 hover:shadow-lg active:scale-95 rounded-sm border border-emerald-400/30 cursor-pointer;
+  }
+
+  /* Sleek Outline Button */
+  .btn-outline {
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3.5 border border-brand-light bg-brand-navy/60 hover:bg-brand-medium text-stone-200 hover:text-brand-gold hover:border-brand-gold/60 font-heading font-semibold tracking-wider text-xs uppercase transition-all duration-300 active:scale-95 rounded-sm backdrop-blur-sm cursor-pointer;
+  }
+
+  html.light .btn-outline {
+    background-color: #ffffff;
+    border-color: #cbd5e1;
+    color: #334155;
+  }
+
+  html.light .btn-outline:hover {
+    border-color: #c5a880;
+    color: #936f38;
+    background-color: #faf5ee;
+  }
+
+  /* Steel Dark Button */
+  .btn-dark {
+    @apply inline-flex items-center justify-center gap-2 px-6 py-3.5 bg-brand-medium text-stone-100 font-heading font-semibold tracking-wider text-xs uppercase transition-all duration-300 hover:bg-brand-light hover:text-brand-gold active:scale-95 border border-brand-light rounded-sm cursor-pointer;
+  }
+
+  html.light .btn-dark {
+    background-color: #0f172a;
+    color: #ffffff;
+    border-color: #334155;
+  }
+
+  /* Glassmorphism & Panel Styling */
+  .glass-panel {
+    @apply bg-brand-medium/90 backdrop-blur-md border border-brand-light/80 shadow-premium;
+  }
+
+  html.light .glass-panel {
+    background-color: rgba(255, 255, 255, 0.95);
+    border-color: #e2e8f0;
+    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.07), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
+  }
+
+  .card-hover {
+    @apply transition-all duration-300 hover:-translate-y-1 hover:border-brand-gold/50 hover:shadow-premium-hover;
+  }
+
+  .card-interactive {
+    @apply transition-all duration-300;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .card-interactive:hover {
+    transform: translate3d(0, -6px, 0);
+    border-color: rgba(212, 175, 55, 0.95);
+    box-shadow: 0 20px 40px -10px rgba(0, 0, 0, 0.85), 0 0 25px rgba(212, 175, 55, 0.3);
+  }
+
+  .page-is-other .card-interactive {
+    animation: productCardLoop 6s ease-in-out infinite;
+  }
+
+  .page-is-other .card-interactive::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 60%;
+    height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(212, 175, 55, 0.14), rgba(255, 255, 255, 0.08), transparent);
+    pointer-events: none;
+    animation: productSheenSweep 9s ease-in-out infinite;
+    z-index: 15;
+  }
+
+  .page-is-other .card-interactive:nth-child(2n)::after {
+    animation-delay: 2.2s;
+  }
+  .page-is-other .card-interactive:nth-child(3n)::after {
+    animation-delay: 4.5s;
+  }
+  .page-is-other .card-interactive:nth-child(4n)::after {
+    animation-delay: 6.8s;
+  }
+
+  .btn-shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+  .btn-shimmer::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 60%;
+    height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.25), transparent);
+    transform: skewX(-20deg);
+    pointer-events: none;
+  }
+  .btn-shimmer:hover::after {
+    left: 200%;
+    transition: left 0.75s cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  .gold-glow-hover {
+    transition: box-shadow 0.3s ease, border-color 0.3s ease, transform 0.3s ease;
+  }
+  .gold-glow-hover:hover {
+    box-shadow: 0 0 30px rgba(197, 168, 128, 0.35);
+    border-color: rgba(197, 168, 128, 0.8);
+  }
+
+  /* Smooth slider scroll snapping */
+  .slider-snap {
+    scroll-snap-type: x mandatory;
+    scroll-behavior: smooth;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .slider-snap::-webkit-scrollbar {
+    display: none;
+  }
+  .slider-snap > * {
+    scroll-snap-align: start;
+    flex-shrink: 0;
+  }
+
+  .marquee-track:hover {
+    animation-play-state: paused !important;
+  }
+
+  .text-gradient-gold {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-[#e2d5c3] via-[#d4af37] to-[#c5a880];
+  }
+
+  html.light .text-gradient-gold {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-[#a67c1e] via-[#c59a30] to-[#8c6717];
+  }
+
+  .text-gradient-steel {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-stone-100 via-slate-300 to-slate-400;
+  }
+
+  html.light .text-gradient-steel {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-slate-900 via-slate-700 to-slate-600;
+  }
+
+  .nav-link-hover {
+    @apply relative transition-colors duration-200;
+  }
+
+  .nav-link-hover::after {
+    content: '';
+    @apply absolute bottom-0 left-0 w-0 h-[2px] bg-brand-gold transition-all duration-300;
+  }
+
+  .nav-link-hover:hover::after {
+    @apply w-full;
+  }
+}
+
+/* Custom scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: #070b12;
+}
+
+html.light ::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #1e293b;
+  border-radius: 4px;
+}
+
+html.light ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #c5a880;
+}
+
+/* Custom animations */
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slideInRight {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+.animate-slide-in {
+  animation: slideInRight 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 15px rgba(197, 168, 128, 0.2); }
+  50% { box-shadow: 0 0 30px rgba(197, 168, 128, 0.5); }
+}
+
+.glow-animation {
+  animation: pulseGlow 3s infinite;
+}
+
+/* Grand Team Showcase Animations */
+@keyframes teamKenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.05) translate3d(-0.8%, -0.5%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-team-kenburns {
+  animation: teamKenBurns 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes lightSweep {
+  0% {
+    transform: translateX(-150%) skewX(-25deg);
+  }
+  35%, 100% {
+    transform: translateX(250%) skewX(-25deg);
+  }
+}
+
+.animate-light-sweep {
+  animation: lightSweep 8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes floatBadge {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+.animate-float-badge {
+  animation: floatBadge 4s ease-in-out infinite;
+}
+
+.animate-float-badge-delayed {
+  animation: floatBadge 4s ease-in-out 2s infinite;
+}
+
+@keyframes pulseGoldGlow {
+  0%, 100% {
+    box-shadow: 0 0 25px rgba(197, 168, 128, 0.2), 0 20px 50px rgba(0, 0, 0, 0.8);
+  }
+  50% {
+    box-shadow: 0 0 45px rgba(197, 168, 128, 0.45), 0 25px 60px rgba(0, 0, 0, 0.9);
+  }
+}
+
+.animate-gold-glow {
+  animation: pulseGoldGlow 4s ease-in-out infinite;
+}
+
+/* ======================================================== */
+/* ULTRA-LOW LATENCY & 60-120 FPS RENDERING UTILITIES */
+/* ======================================================== */
+
+/* Offscreen Content-Visibility: Browser skips layout & paint until visible */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 700px;
+}
+
+/* 60-120 FPS GPU Hardware Acceleration Compositor Layer */
+.gpu-accel {
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  perspective: 1000px;
+  will-change: transform;
+}
+
+/* Sub-pixel text rendering speedup */
+.crisp-edges {
+  image-rendering: -webkit-optimize-contrast;
+  image-rendering: crisp-edges;
+}
+
+/* ======================================================== */
+/* CONTINUOUS LEFT-SLIDING BACKGROUND VIDEO REEL (60-120 FPS) */
+/* ======================================================== */
+@keyframes slideLeftContinuous {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-video-slider-left {
+  display: flex;
+  width: max-content;
+  animation: slideLeftContinuous 55s linear infinite;
+  will-change: transform;
+}
+
+@media (max-width: 768px) {
+  .animate-video-slider-left {
+    animation-duration: 40s;
+  }
+}
+
+.video-slide-card {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+/* ======================================================== */
+/* PROFESSIONAL CONTINUOUS PRODUCT & TEXT LOOP ANIMATIONS   */
+/* ======================================================== */
+
+/* Product Card Gentle Ambient Glow & Float Loop */
+@keyframes productCardLoop {
+  0%, 100% {
+    border-color: rgba(197, 168, 128, 0.25);
+    box-shadow: 0 10px 25px -10px rgba(0, 0, 0, 0.7), 0 0 12px rgba(197, 168, 128, 0.06);
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    border-color: rgba(212, 175, 55, 0.58);
+    box-shadow: 0 18px 38px -8px rgba(0, 0, 0, 0.85), 0 0 25px rgba(212, 175, 55, 0.22);
+    transform: translate3d(0, -3.5px, 0);
+  }
+}
+
+/* Diagonal Luxury Sheen Sweep Across Product Cards */
+@keyframes productSheenSweep {
+  0% {
+    transform: translateX(-150%) skewX(-25deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.6;
+  }
+  38% {
+    transform: translateX(250%) skewX(-25deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(250%) skewX(-25deg);
+    opacity: 0;
+  }
+}
+
+/* Text Shimmer Loop for Golden / Gradient Headings */
+@keyframes textGoldShimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+/* ======================================================== */
+/* 1. FRONT PAGE: STRICTLY ZERO ANIMATIONS                  */
+/* ======================================================== */
+/* 1. EASY SLIDE IN ANIMATION (FOR ALL HEADINGS ON SITE)    */
+/* Named literally 'easySlideIn' and 'easy-slide-in'        */
+/* ======================================================== */
+@keyframes easySlideIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(-48px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes easy-slide-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-48px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+/* Base application for all headings across the entire site */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.heading-spaced,
+.easy-slide-in,
+.easySlideIn {
+  animation-name: easySlideIn;
+  animation-duration: 1.8s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: both;
+  will-change: transform, opacity;
+}
+
+/* Staggered cascading timing for section headings */
+h2 {
+  animation-duration: 1.9s;
+  animation-delay: 0.1s;
+}
+
+h3 {
+  animation-duration: 2.0s;
+  animation-delay: 0.18s;
+}
+
+h4,
+h5,
+h6 {
+  animation-duration: 2.1s;
+  animation-delay: 0.25s;
+}
+
+/* ======================================================== */
+/* 2. FRONT PAGE HERO (#home): ZERO ANIMATIONS ON HEADINGS  */
+/* Front page hero headings stay static & stable            */
+/* ======================================================== */
+#home h1,
+#home h2,
+#home h3,
+#home h4,
+#home h5,
+#home h6,
+#home .heading-spaced {
+  animation: none !important;
+  transform: none !important;
+  perspective: none !important;
+  filter: none !important;
+  text-shadow: none !important;
+}
+
+#home h1:hover,
+#home h2:hover,
+#home h3:hover,
+#home h4:hover,
+#home .heading-spaced:hover {
+  transform: none !important;
+  filter: none !important;
+  text-shadow: none !important;
+}
+
+#home .card-interactive {
+  animation: none !important;
+  transform: none !important;
+}
+
+#home .card-interactive::after {
+  display: none !important;
+  animation: none !important;
+}
+
+/* ======================================================== */
+/* 3. NEWS TICKER STRIP: BLACK BAR WITH CONTINUOUS SCROLL   */
+/* Glides right-to-left continuously like TV news tickers   */
+/* ======================================================== */
+@keyframes newsTickerScroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.news-ticker-track,
+#home .news-ticker-track {
+  display: flex !important;
+  width: max-content !important;
+  animation: newsTickerScroll 75s linear infinite !important;
+  transform: translate3d(0, 0, 0);
+  will-change: transform !important;
+}
+
+.news-ticker-track:hover,
+#home .news-ticker-track:hover {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  .heading-spaced,
+  .easy-slide-in,
+  .easySlideIn {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .news-ticker-track,
+  #home .news-ticker-track {
+    animation: none !important;
+  }
+}
+
+
