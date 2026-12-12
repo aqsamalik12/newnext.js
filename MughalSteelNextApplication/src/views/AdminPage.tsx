@@ -429,6 +429,31 @@ export const AdminPage: React.FC = () => {
   // What Is Your Project - Category Designs & Subcategory Management State
   const [managingDesignsCategory, setManagingDesignsCategory] = useState<WhatIsYourProjectItem | null>(null);
   const [managingSubcategory, setManagingSubcategory] = useState<ProjectSubcategoryItem | null>(null);
+
+  // Keep the subcategory/design manager in sync with the latest catalogue so
+  // newly added items appear immediately instead of after reopening the tab.
+  useEffect(() => {
+    if (!managingDesignsCategory) return;
+    const currentCategory = whatIsYourProject.find(
+      (w) =>
+        w.id === managingDesignsCategory.id ||
+        w.category.toLowerCase() === managingDesignsCategory.category.toLowerCase()
+    );
+    if (!currentCategory) return;
+    if (currentCategory !== managingDesignsCategory) {
+      setManagingDesignsCategory(currentCategory);
+    }
+    if (managingSubcategory) {
+      const currentSub = (currentCategory.subcategories || []).find(
+        (s) =>
+          s.id === managingSubcategory.id ||
+          s.title.toLowerCase() === managingSubcategory.title.toLowerCase()
+      );
+      if (currentSub && currentSub !== managingSubcategory) {
+        setManagingSubcategory(currentSub);
+      }
+    }
+  }, [whatIsYourProject, managingDesignsCategory, managingSubcategory]);
   const [showSubcategoryModal, setShowSubcategoryModal] = useState(false);
   const [editingSubcategoryItem, setEditingSubcategoryItem] = useState<ProjectSubcategoryItem | null>(null);
   const [subcategoryForm, setSubcategoryForm] = useState<{
