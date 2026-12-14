@@ -1,7 +1,7 @@
 /**
- * Mughal Steel Luxury Motion Engine
- * Centralized, zero-layout-shift IntersectionObserver + Desktop 3D Card Tilt
- * + Top Scroll Progress driver with automatic cleanup & prefers-reduced-motion guard.
+ * Mughal Steel World-Class 2D & 3D Cinematic Motion Engine
+ * Automatically animates EVERY section, grid card, image block, heading, and footer
+ * across the entire site with staggered 3D entrances + live pointer-driven 3D card tilt.
  */
 
 export function initLuxuryMotionEngine(): () => void {
@@ -14,7 +14,7 @@ export function initLuxuryMotionEngine(): () => void {
 
   const cleanups: Array<() => void> = [];
 
-  // 1. Scroll Progress Ribbon (GPU scaleX via rAF)
+  // 1. Scroll Progress Gold Laser Bar
   const progressBar = document.getElementById('msf-scroll-progress-bar');
   let rafScroll = 0;
   const updateScrollProgress = () => {
@@ -39,42 +39,70 @@ export function initLuxuryMotionEngine(): () => void {
     return () => cleanups.forEach((fn) => fn());
   }
 
-  // 2. Scroll-Triggered Reveal Observer for Sections, Footers & Interactive Cards
+  // 2. Universal Scroll & Staggered 3D Entrance Observer
+  const ANIM_VARIANTS = ['msf-anim-up', 'msf-anim-left', 'msf-anim-right', 'msf-anim-zoom'];
   let revealObserver: IntersectionObserver | null = null;
+
   if ('IntersectionObserver' in window) {
     revealObserver = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
           if (entry.isIntersecting) {
-            entry.target.classList.add('msf-in-view');
+            entry.target.classList.add('msf-visible');
             revealObserver?.unobserve(entry.target);
           }
         });
       },
-      { threshold: 0.06, rootMargin: '0px 0px -30px 0px' }
+      { threshold: 0.04, rootMargin: '0px 0px -20px 0px' }
     );
 
-    const bindReveals = () => {
+    const bindAllElements = () => {
+      // Animate every section, footer, article, and every card inside any Tailwind grid!
       const targets = document.querySelectorAll<HTMLElement>(
-        'main section:not(#home), footer, .card-interactive, .card-hover'
+        'main section:not(#home), footer, article, .card-interactive, .card-hover, main .grid > div, main .grid > a, main .grid > button'
       );
-      targets.forEach((el, idx) => {
-        if (el.dataset.msfObserved === '1') return;
-        // Skip elements already well inside the initial viewport so above-the-fold never flashes
-        const rect = el.getBoundingClientRect();
-        el.dataset.msfObserved = '1';
-        if (rect.top < window.innerHeight * 0.92) {
-          el.classList.add('msf-in-view');
+
+      let cascadeIndex = 0;
+      targets.forEach((el) => {
+        if (el.dataset.msfAnimBound === '1') return;
+        // Skip tiny utility wrappers, hidden elements, or 3D WebGL canvas wrappers
+        if (el.closest('#home') || el.querySelector('canvas') || el.offsetHeight < 36) {
+          el.dataset.msfAnimBound = '1';
           return;
         }
-        el.classList.add('msf-reveal');
-        el.style.setProperty('--msf-stagger', `${(idx % 4) * 55}ms`);
-        revealObserver?.observe(el);
+        el.dataset.msfAnimBound = '1';
+
+        const isGridCard = Boolean(el.parentElement?.className?.includes('grid'));
+        const variant = isGridCard
+          ? ANIM_VARIANTS[cascadeIndex % 2 === 0 ? 0 : 3] // crisp 3D up + spring zoom mix on grid cards
+          : ANIM_VARIANTS[cascadeIndex % ANIM_VARIANTS.length];
+
+        el.classList.add(variant);
+        const delayMs = (cascadeIndex % 6) * 65;
+        el.style.setProperty('--msf-delay', `${delayMs}ms`);
+        cascadeIndex += 1;
+
+        // Also enable 3D tilt on every card-like grid child
+        if (isGridCard && el.offsetHeight >= 110 && el.offsetWidth >= 150) {
+          el.classList.add('msf-card-3d');
+        }
+
+        // Above-the-fold elements trigger smoothly on next frame so the user SEES them cascade in!
+        const rect = el.getBoundingClientRect();
+        if (rect.top < window.innerHeight * 0.95) {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              el.classList.add('msf-visible');
+            });
+          });
+        } else {
+          revealObserver?.observe(el);
+        }
       });
     };
 
-    requestAnimationFrame(bindReveals);
-    const mutObs = new MutationObserver(() => bindReveals());
+    requestAnimationFrame(bindAllElements);
+    const mutObs = new MutationObserver(() => bindAllElements());
     mutObs.observe(document.body, { childList: true, subtree: true });
 
     cleanups.push(() => {
@@ -83,32 +111,29 @@ export function initLuxuryMotionEngine(): () => void {
     });
   }
 
-  // 3. Subtle Desktop 3D Perspective Tilt + Metallic Spotlight on Product & Project Cards
+  // 3. Pronounced Desktop 3D Perspective Card Tilt + Dynamic Gold Specular Spotlight
   if (isFinePointer) {
-    const tiltSelector = '.card-interactive, .card-hover';
+    const tiltSelector = '.msf-card-3d, .card-interactive, .card-hover';
 
     const handlePointerMove = (e: PointerEvent) => {
       const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(tiltSelector);
-      if (!target) return;
-      // Never tilt if inside a 3D canvas viewport or modal
-      if (target.closest('canvas')) return;
+      if (!target || target.querySelector('canvas')) return;
 
-      target.classList.add('msf-tilt-card');
       const rect = target.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return;
+      if (rect.width < 80 || rect.height < 80) return;
 
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
       const px = x / rect.width;
       const py = y / rect.height;
 
-      // Subtle architectural tilt (max ±4.5deg) so it feels luxury, never gimmicky
-      const rotY = ((px - 0.5) * 9).toFixed(2);
-      const rotX = ((0.5 - py) * 9).toFixed(2);
+      // Noticeable, silky luxury 3D tilt (±8.5 degrees) + elevation
+      const rotY = ((px - 0.5) * 17).toFixed(2);
+      const rotX = ((0.5 - py) * 17).toFixed(2);
 
       target.style.setProperty('--msf-mx', `${Math.round(px * 100)}%`);
       target.style.setProperty('--msf-my', `${Math.round(py * 100)}%`);
-      target.style.transform = `perspective(1100px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -4px, 0)`;
+      target.style.transform = `perspective(950px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -8px, 14px) scale(1.015)`;
     };
 
     const handlePointerOut = (e: PointerEvent) => {
