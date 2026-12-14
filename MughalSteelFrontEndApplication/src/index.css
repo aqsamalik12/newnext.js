@@ -1,3 +1,4 @@
+@import './styles/luxuryMotion.css';
 @tailwind base;
 @tailwind components;
 @tailwind utilities;

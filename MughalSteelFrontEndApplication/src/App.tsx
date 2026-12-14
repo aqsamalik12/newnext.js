@@ -20,6 +20,8 @@ import { AdminLoginPage } from './pages/AdminLoginPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { scheduleIdlePrefetch } from './utils/prefetchRoutes';
 import { initEasySlideInObserver } from './utils/easySlideInObserver';
+import { initLuxuryMotionEngine } from './utils/luxuryMotionEngine';
+import { LuxuryMotionChrome } from './components/common/LuxuryMotionChrome';
 
 // Lazy-Loaded Route Pages (Splits 1.28MB monolithic bundle into lightweight chunks)
 const CategoriesPage = lazy(() => import('./pages/CategoriesPage').then(m => ({ default: m.CategoriesPage })));
@@ -151,12 +153,14 @@ const AppContent: React.FC = () => {
   // Show header and footer across public browsing, hidden only on dedicated auth and admin portal pages
   const showNav = !isAdminPage && !isAuthPage;
 
-  // Ultra-low latency: Automatically prefetch primary routes & initialize easy slide in animations
+  // Ultra-low latency: Automatically prefetch primary routes & initialize smooth 2D/3D motion observers
   React.useEffect(() => {
     scheduleIdlePrefetch();
     const cleanupObserver = initEasySlideInObserver();
+    const cleanupMotion = initLuxuryMotionEngine();
     return () => {
       cleanupObserver();
+      cleanupMotion();
     };
   }, [location.pathname]);
 
@@ -168,6 +172,9 @@ const AppContent: React.FC = () => {
         ? 'bg-[#070C15] text-stone-100 selection:bg-brand-gold selection:text-brand-dark' 
         : 'bg-[#F8F9FA] text-slate-800 selection:bg-amber-400 selection:text-slate-900'
     }`}>
+      {/* Global Branded Motion Chrome (Preloader, Gold Scroll Progress, Back-to-Top) */}
+      {showNav && <LuxuryMotionChrome />}
+
       {/* Global Sticky Header */}
       {showNav && <Header />}
       
@@ -176,6 +183,7 @@ const AppContent: React.FC = () => {
 
       {/* Main Content View */}
       <main className={`flex-grow ${isHomePage ? 'page-is-home-main' : 'page-is-other-main'}`}>
+        <div key={location.pathname} className="msf-page-transition">
         <Suspense fallback={<AuthLoadingScreen />}>
           <Routes>
             {/* Public Auth Routes (Accessible only when logged out) */}
@@ -256,6 +264,7 @@ const AppContent: React.FC = () => {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </Suspense>
+        </div>
       </main>
 
       {/* Global AI Assistant & Customer Support Chatbot (Hidden on all login & admin pages) */}
