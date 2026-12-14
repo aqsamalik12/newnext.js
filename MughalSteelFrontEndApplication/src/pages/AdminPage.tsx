@@ -20,9 +20,10 @@ export const AdminPage: React.FC = () => {
   const navigate = useNavigate();
   const { isAdmin, logout, user, resetPasswordDirectly } = useAuth();
   const { 
-    products, quotes, orders, savedDesigns, addProduct, updateProduct, deleteProduct, 
+    products, quotes, orders, savedDesigns, studio3DDesigns, updateStudio3DDesign, deleteStudio3DDesign,
+    addProduct, updateProduct, deleteProduct, 
     updateQuoteStatus, updateOrderStatus,
-    settings, updateSettings,
+    settings, updateSettings, getWhatsAppUrl,
     testimonials, addTestimonial, updateTestimonial, deleteTestimonial,
     services, addService, updateService, deleteService,
     projects, addProject, updateProject, deleteProject,
@@ -1384,7 +1385,7 @@ export const AdminPage: React.FC = () => {
                 <span>Customization Requests</span>
               </div>
               <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
-                {savedDesigns.length}
+                {savedDesigns.length + studio3DDesigns.length}
               </span>
             </button>
 
@@ -2244,15 +2245,106 @@ export const AdminPage: React.FC = () => {
         {/* TAB 6: CUSTOMER DESIGNS / CUSTOMIZATION REQUESTS */}
         {/* ------------------------------------------------------------- */}
         {activeTab === 'designs' && (
-          <div className="bg-[#0C1322] border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
-            <div className="flex justify-between items-center border-b border-brand-light/40 pb-4">
-              <div>
-                <h3 className="font-heading font-bold text-sm uppercase text-stone-100">Customer Designs / Customization Requests</h3>
-                <p className="text-slate-400 text-[11px]">Bespoke configurations created via Custom Door Wizard & Virtual Try-On</p>
+          <div className="bg-[#0C1322] border border-brand-light/60 p-6 rounded-xl space-y-8 text-xs text-stone-300 animate-fade-in">
+            <div className="space-y-4">
+              <div className="flex flex-wrap justify-between items-center gap-3 border-b border-brand-light/40 pb-4">
+                <div>
+                  <h3 className="font-heading font-bold text-sm uppercase text-stone-100 flex items-center gap-2">
+                    <Box className="w-4 h-4 text-brand-gold" />
+                    <span>360° Building Scans &amp; Customer 3D Fabrication Designs</span>
+                  </h3>
+                  <p className="text-slate-400 text-[11px] mt-0.5">Saved 4-side building scans, calibrated 3D drawn lines, material specs, and real-time PKR quotations.</p>
+                </div>
+                <span className="px-3 py-1 bg-brand-gold/10 border border-brand-gold/40 text-brand-gold font-mono font-bold rounded-lg text-xs">
+                  Total: {studio3DDesigns.length} 3D Building Designs
+                </span>
               </div>
-              <span className="px-3 py-1 bg-brand-gold/10 border border-brand-gold/40 text-brand-gold font-mono font-bold rounded-lg text-xs">
-                Total: {savedDesigns.length} Custom Designs
-              </span>
+
+              {studio3DDesigns.length === 0 ? (
+                <div className="p-8 rounded-xl bg-[#070C15] border border-dashed border-brand-light/40 text-center text-slate-400">
+                  No 3D Building Studio designs saved yet.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {studio3DDesigns.map((d) => (
+                    <div key={d.id} className="bg-[#070C15] border border-brand-light/60 p-5 rounded-xl space-y-4 shadow">
+                      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-brand-light/30 pb-3">
+                        <div>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="px-2 py-0.5 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold font-mono font-bold text-[10px]">{d.designCode}</span>
+                            <h4 className="font-heading font-bold text-sm text-stone-100">{d.title}</h4>
+                          </div>
+                          <div className="text-[11px] text-slate-400 mt-1 flex flex-wrap gap-3">
+                            <span><strong className="text-slate-200">Client:</strong> {d.customerName}</span>
+                            <span><strong className="text-slate-200">Phone:</strong> {d.customerPhone}</span>
+                            <span><strong className="text-slate-200">Scale:</strong> {d.calibration.buildingWidthFt}ft × {d.calibration.buildingDepthFt}ft ({d.calibration.floorCount} Floors)</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <select value={d.status} onChange={(e) => updateStudio3DDesign({ ...d, status: e.target.value as typeof d.status })} className="px-2.5 py-1.5 rounded-lg bg-[#0C1322] border border-brand-light/60 text-xs font-bold text-brand-gold uppercase">
+                            <option value="saved">Saved</option><option value="quoted">Quoted</option><option value="verified">Site Verified</option><option value="ordered">Ordered</option>
+                          </select>
+                          <button type="button" onClick={() => window.open(getWhatsAppUrl(`Regarding Mughal Steel 3D Design ${d.designCode} (Est. Rs. ${d.estimatedTotalPKR.toLocaleString()})`), '_blank')} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center gap-1"><MessageCircle className="w-3.5 h-3.5" /><span>WhatsApp</span></button>
+                          <button type="button" onClick={() => deleteStudio3DDesign(d.id)} className="p-1.5 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        {(['front', 'right', 'rear', 'left'] as const).map((side) => (
+                          <div key={side} className="rounded-lg overflow-hidden border border-slate-800 bg-black/50">
+                            {d.scanImages?.[side] ? <img src={d.scanImages[side]} alt={side} className="w-full h-20 object-cover" /> : <div className="h-20 flex items-center justify-center text-[10px] text-slate-500">No {side}</div>}
+                            <div className="px-2 py-1 text-[10px] font-mono uppercase text-slate-300 bg-[#0C1322]">{side} Side</div>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-brand-light/30 text-xs">
+                        <span className="text-slate-400 font-mono">Total: {d.totalLines} Lines • {d.totalItems} Items • {d.totalSqFt} sq.ft • {d.totalRunningFt} r.ft</span>
+                        <span className="text-brand-gold font-mono font-extrabold text-sm">Grand Total: Rs. {d.estimatedTotalPKR.toLocaleString()}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-3 pt-4 border-t border-brand-light/40">
+              <h3 className="font-heading font-bold text-sm uppercase text-stone-100">3D Studio Pricing Formulas &amp; 3D Model Assignments</h3>
+              <div className="overflow-x-auto max-h-72 overflow-y-auto border border-slate-800 rounded-xl">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-[#070C15] text-[10px] text-slate-400 font-mono uppercase sticky top-0">
+                    <tr><th className="p-2.5">Code</th><th className="p-2.5">Product</th><th className="p-2.5">Base Rate</th><th className="p-2.5">Pricing Formula</th><th className="p-2.5">Default Height</th><th className="p-2.5">3D Model Type</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/70 bg-[#070C15]/50">
+                    {products.slice(0, 25).map((p) => (
+                      <tr key={p.id}>
+                        <td className="p-2.5 font-mono font-bold text-brand-gold">{p.productCode}</td>
+                        <td className="p-2.5 text-stone-100">{p.name}</td>
+                        <td className="p-2.5 font-mono text-slate-200">Rs. {(p.pricePerSqFt || 0).toLocaleString()}</td>
+                        <td className="p-2.5">
+                          <select value={p.pricingMethod || 'sqft'} onChange={(e) => updateProduct({ ...p, pricingMethod: e.target.value as 'sqft' | 'running_ft' | 'per_unit' })} className="px-2 py-1 rounded bg-[#0C1322] border border-slate-700 text-xs text-white">
+                            <option value="sqft">Square Foot</option><option value="running_ft">Running Foot</option><option value="per_unit">Per Unit</option>
+                          </select>
+                        </td>
+                        <td className="p-2.5">
+                          <input type="number" min={1} max={30} step={0.5} value={p.defaultHeightFt || 7.5} onChange={(e) => updateProduct({ ...p, defaultHeightFt: Math.max(1, Number(e.target.value) || 7.5) })} className="w-20 px-2 py-1 rounded bg-[#0C1322] border border-slate-700 text-xs font-mono text-white" />
+                        </td>
+                        <td className="p-2.5">
+                          <select value={p.model3DType || 'front_gate'} onChange={(e) => updateProduct({ ...p, model3DType: e.target.value as Product['model3DType'] })} className="px-2 py-1 rounded bg-[#0C1322] border border-slate-700 text-xs text-white">
+                            <option value="front_gate">Front / Main Gate</option><option value="balcony_railing">Balcony Railing</option><option value="glass_railing">Glass Railing</option><option value="boundary_grill">Boundary Wall Grill</option><option value="window_grill">Window Grill</option><option value="stair_railing">Stair Railing</option><option value="spiral_staircase">Spiral Staircase</option><option value="louvers">Architectural Louvers</option><option value="pergola_shed">Car Porch / Pergola</option><option value="steel_door">Steel / Iron Door</option>
+                          </select>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center border-b border-brand-light/40 pb-4 pt-4">
+              <div>
+                <h3 className="font-heading font-bold text-sm uppercase text-stone-100">Legacy Custom Door Wizard Requests</h3>
+                <p className="text-slate-400 text-[11px]">Bespoke configurations created via Custom Door Wizard</p>
+              </div>
+              <span className="px-3 py-1 bg-brand-gold/10 border border-brand-gold/40 text-brand-gold font-mono font-bold rounded-lg text-xs">Total: {savedDesigns.length} Custom Designs</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

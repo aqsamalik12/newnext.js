@@ -7,9 +7,10 @@ import {
   Trash2, MessageCircle, Calculator, CheckCircle2, 
   Layers, RefreshCw, Eye, Download, Info, Search, Filter, 
   SlidersHorizontal, Check, ArrowRight, ArrowLeft, CornerDownRight, Maximize2, FileText,
-  FlipHorizontal, FlipVertical, Lock, Unlock, Image as ImageIcon, Compass, Sliders
+  FlipHorizontal, FlipVertical, Lock, Unlock, Image as ImageIcon, Compass, Sliders, Box
 } from 'lucide-react';
 import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
+import { Studio3DWorkspace } from '../components/studio3d/Studio3DWorkspace';
 
 export const VirtualTryOnPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -46,6 +47,8 @@ export const VirtualTryOnPage: React.FC = () => {
       url: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80'
     }
   ];
+
+  const [studioMode, setStudioMode] = useState<'3d' | '2d'>(searchParams.get('mode') === '2d' ? '2d' : '3d');
 
   // Background House Image state
   const [houseImage, setHouseImage] = useState<string>(sampleElevations[0].url);
@@ -175,7 +178,7 @@ export const VirtualTryOnPage: React.FC = () => {
   const [opacity, setOpacity] = useState<number>(1);
   const [flipH, setFlipH] = useState<boolean>(false);
   const [flipV, setFlipV] = useState<boolean>(false);
-  const [lockAspectRatio, setLockAspectRatio] = useState<boolean>(false);
+  const [lockAspectRatio, setLockAspectRatio] = useState<boolean>(true);
 
   // Active Drag / Resize Handle State ('move' | 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'rotate')
   const [activeHandle, setActiveHandle] = useState<string | null>(null);
@@ -562,54 +565,84 @@ export const VirtualTryOnPage: React.FC = () => {
       <div className="max-w-7xl mx-auto space-y-6">
         
         {/* ======================================================== */}
-        {/* 1. TOP HEADER & UPLOAD BAR */}
+        {/* 1. TOP HEADER & INTEGRATED 3D / 2D STUDIO SWITCHER       */}
         {/* ======================================================== */}
-        <div className="bg-gradient-to-r from-[#0B1320] via-brand-navy to-[#0B1320] border border-brand-gold/40 p-5 sm:p-7 rounded-lg shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/20 border border-brand-gold/40 text-brand-gold text-[11px] font-heading font-bold uppercase tracking-widest rounded-sm">
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>Live Architectural Elevation Visualizer</span>
+        <div className="bg-gradient-to-r from-[#0B1320] via-brand-navy to-[#0B1320] border border-brand-gold/40 p-5 sm:p-7 rounded-2xl shadow-2xl space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/20 border border-brand-gold/40 text-brand-gold text-[11px] font-heading font-bold uppercase tracking-widest rounded-sm">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Mughal Steel Architectural Visualization Platform</span>
+              </div>
+              <div className="flex flex-wrap items-baseline gap-3">
+                <h1 className="text-xl sm:text-2xl md:text-3xl font-heading font-black uppercase tracking-wider text-stone-100">
+                  MUGHAL STEEL — LIVE 360° BUILDING SCANNER &amp; 3D FABRICATION STUDIO
+                </h1>
+                <span dir="rtl" lang="ur" className="text-lg font-bold text-brand-gold">
+                  اپنے گھر پر ڈیزائن دیکھیں
+                </span>
+              </div>
+              <p className="text-slate-400 text-xs max-w-2xl leading-relaxed">
+                Scan all 4 sides of your building in 360°, draw calibrated lines to place real Mughal Steel gates, balcony railings, grills &amp; staircases with instant PKR pricing — or switch anytime to our Classic 2D Photo Try-On Visualizer.
+              </p>
             </div>
-            <h1 className="text-xl sm:text-2xl md:text-3xl font-heading font-black uppercase tracking-wider text-stone-100">
-              Try Gates & Doors On Your House Photo
-            </h1>
-            <p className="text-slate-400 text-xs max-w-xl leading-relaxed">
-              Upload your actual house photo, select any gate, door or railing, drag to position, scale to dimensions, and see real-time pricing before requesting a quote.
-            </p>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setStudioMode('3d')}
+                className={`px-4 py-2.5 rounded-xl font-heading text-xs uppercase font-bold tracking-wider flex items-center gap-2 transition-all ${
+                  studioMode === '3d'
+                    ? 'bg-[#F5C542] text-[#070C15] shadow-lg shadow-amber-500/25'
+                    : 'bg-[#121D33] text-slate-300 border border-slate-700 hover:border-[#F5C542]/60'
+                }`}
+              >
+                <Box className="w-4 h-4" />
+                <span>360° 3D Building Studio</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStudioMode('2d')}
+                className={`px-4 py-2.5 rounded-xl font-heading text-xs uppercase font-bold tracking-wider flex items-center gap-2 transition-all ${
+                  studioMode === '2d'
+                    ? 'bg-[#F5C542] text-[#070C15] shadow-lg shadow-amber-500/25'
+                    : 'bg-[#121D33] text-slate-300 border border-slate-700 hover:border-[#F5C542]/60'
+                }`}
+              >
+                <ImageIcon className="w-4 h-4" />
+                <span>Classic 2D Photo Try-On</span>
+              </button>
+
+              {studioMode === '2d' && (
+                <>
+                  <input ref={fileInputRef} type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                  <button type="button" onClick={() => fileInputRef.current?.click()} className="btn-gold text-xs py-2.5 px-4 uppercase font-bold tracking-wider shadow-lg flex items-center gap-2">
+                    <Upload className="w-4 h-4" /><span>Upload Your House Photo</span>
+                  </button>
+                  <button type="button" onClick={() => { setHouseImage(sampleElevations[0].url); setHouseImageName('Sample Villa'); }} className="px-3.5 py-2.5 bg-[#0F1B30] hover:bg-[#162642] text-stone-100 border border-brand-gold/50 rounded font-heading text-xs uppercase font-bold">Sample Villa</button>
+                  <button type="button" onClick={() => { setHouseImage(sampleElevations[2].url); setHouseImageName('Sample Boundary Wall'); }} className="px-3.5 py-2.5 bg-[#0F1B30] hover:bg-[#162642] text-stone-100 border border-brand-gold/50 rounded font-heading text-xs uppercase font-bold">Sample Boundary Wall</button>
+                  <input ref={customDesignInputRef} type="file" accept="image/*" onChange={handleCustomDesignUpload} className="hidden" />
+                  <button type="button" onClick={() => customDesignInputRef.current?.click()} className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-heading text-xs uppercase font-bold shadow-lg flex items-center gap-1.5 border border-emerald-400/50">
+                    <ImageIcon className="w-4 h-4" /><span>Add Custom Gate / Door Pic</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <input 
-              ref={fileInputRef}
-              type="file" 
-              accept="image/*" 
-              onChange={handleImageUpload} 
-              className="hidden" 
-            />
-            <button 
-              onClick={() => fileInputRef.current?.click()}
-              className="btn-gold text-xs py-2.5 px-4 uppercase font-bold tracking-wider shadow-lg hover:shadow-glow-gold flex items-center gap-2"
-            >
-              <Upload className="w-4 h-4" />
-              <span>Upload House Photo</span>
-            </button>
-
-            <input 
-              ref={customDesignInputRef}
-              type="file" 
-              accept="image/*" 
-              onChange={handleCustomDesignUpload} 
-              className="hidden" 
-            />
-            <button 
-              onClick={() => customDesignInputRef.current?.click()}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-heading text-xs uppercase font-bold tracking-wider shadow-lg flex items-center gap-2 border border-emerald-400/50"
-            >
-              <ImageIcon className="w-4 h-4" />
-              <span>Add Custom Gate / Door Pic</span>
-            </button>
-          </div>
+          {studioMode === '2d' && (
+            <div className="px-4 py-2.5 rounded-lg bg-brand-gold/10 border border-brand-gold/40 text-xs text-brand-gold font-semibold flex items-center gap-2">
+              <Move className="w-4 h-4 shrink-0" />
+              <span>Tip: Drag the steel design directly over your entrance gate pillar or balcony!</span>
+            </div>
+          )}
         </div>
+
+        {studioMode === '3d' ? (
+          <Studio3DWorkspace initialProduct={selectedProduct} />
+        ) : (
+        <>
 
         {/* ======================================================== */}
         {/* 2. 5-STEP CUSTOMER WORKFLOW GUIDE */}
@@ -1458,6 +1491,8 @@ export const VirtualTryOnPage: React.FC = () => {
           </div>
 
         </div>
+        </>
+        )}
 
       </div>
     </div>

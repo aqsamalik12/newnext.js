@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useData } from '../context/DataContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { useWishlist } from '../context/WishlistContext';
@@ -17,6 +17,7 @@ import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 
 export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { products, getWhatsAppUrl } = useData();
   const { formatPrice } = useCurrency();
@@ -60,11 +61,25 @@ export const ProductDetailPage: React.FC = () => {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
 
-  // Sizing Calculator inputs
-  const [width, setWidth] = useState<number>(5);
-  const [height, setHeight] = useState<number>(10);
-  const [quantity, setQuantity] = useState<number>(1);
+  // Sizing Calculator inputs (synchronized with 3D Studio query parameters when transferred)
+  const initialW = Number(searchParams.get('w'));
+  const initialH = Number(searchParams.get('h'));
+  const initialQty = Number(searchParams.get('qty'));
+  const syncedFrom3D = searchParams.get('from3d') === '1';
+
+  const [width, setWidth] = useState<number>(initialW > 0 ? initialW : 5);
+  const [height, setHeight] = useState<number>(initialH > 0 ? initialH : 10);
+  const [quantity, setQuantity] = useState<number>(initialQty > 0 ? initialQty : 1);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const qw = Number(searchParams.get('w'));
+    const qh = Number(searchParams.get('h'));
+    const qq = Number(searchParams.get('qty'));
+    if (qw > 0) setWidth(qw);
+    if (qh > 0) setHeight(qh);
+    if (qq > 0) setQuantity(qq);
+  }, [searchParams]);
 
   // Customer Site & Contact Info for WhatsApp Order
   const [customerName, setCustomerName] = useState(user ? (user.displayName || `${user.firstName} ${user.lastName || ''}`.trim()) : '');
@@ -138,7 +153,9 @@ export const ProductDetailPage: React.FC = () => {
   const area = parseFloat((validatedWidth * validatedHeight).toFixed(2));
   const rate = product.pricePerSqFt || 2500;
   const totalArea = parseFloat((area * validatedQty).toFixed(2));
-  const estimatedTotal = Math.round(totalArea * rate);
+  const baseEstimatedTotal = Math.round(totalArea * rate);
+  const motorAutomationSurcharge = automaticSystem ? Math.round(baseEstimatedTotal * 0.45) : 0;
+  const estimatedTotal = baseEstimatedTotal + motorAutomationSurcharge;
 
   const isSaved = wishlist.some(p => p.id === product.id);
 
@@ -604,6 +621,16 @@ export const ProductDetailPage: React.FC = () => {
                 </div>
               </div>
 
+              {syncedFrom3D && (
+                <div className="p-2.5 bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs rounded flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                    <span>Dimensions synced from 360° 3D Fabrication Studio ({validatedWidth}ft × {validatedHeight}ft).</span>
+                  </span>
+                  <Link to="/try-at-home" className="text-[11px] font-bold text-brand-gold underline shrink-0">Back to 3D Studio</Link>
+                </div>
+              )}
+
               {validationError && (
                 <div className="p-2.5 bg-rose-500/20 border border-rose-500/50 text-rose-300 text-xs rounded flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -621,6 +648,12 @@ export const ProductDetailPage: React.FC = () => {
                   <div className="flex justify-between text-slate-300">
                     <span>Total Area ({area} sq.ft × {validatedQty}):</span>
                     <span className="font-bold text-stone-100">{totalArea} sq.ft</span>
+                  </div>
+                )}
+                {automaticSystem && (
+                  <div className="flex justify-between text-amber-400">
+                    <span>Motor Automation (+45%):</span>
+                    <span className="font-bold">+{formatPrice(motorAutomationSurcharge, true)}</span>
                   </div>
                 )}
                 <div className="flex justify-between items-center pt-2 border-t border-brand-light/40">
@@ -643,7 +676,7 @@ export const ProductDetailPage: React.FC = () => {
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={customDesign} onChange={(e) => setCustomDesign(e.target.checked)} className="rounded text-brand-gold" />
-                    <span>Custom CNC Laser Motif</span>
+                    <span>Custom CNC Motif</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={colorChange} onChange={(e) => setColorChange(e.target.checked)} className="rounded text-brand-gold" />
@@ -651,7 +684,7 @@ export const ProductDetailPage: React.FC = () => {
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={automaticSystem} onChange={(e) => setAutomaticSystem(e.target.checked)} className="rounded text-brand-gold" />
-                    <span>German Motor Automation</span>
+                    <span className="text-brand-gold font-semibold">Motor Automation (+45%)</span>
                   </label>
                 </div>
 
@@ -676,7 +709,7 @@ export const ProductDetailPage: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-2 text-brand-gold text-xs font-heading font-bold uppercase tracking-wider">
                     <User className="w-4 h-4 text-brand-gold" />
-                    <span>Customer Details (Name, Phone & Site Address)</span>
+                    <span>Your Contact Information</span>
                   </span>
                   <span className="text-[10px] text-brand-gold/80 font-mono font-bold bg-brand-gold/10 px-2 py-0.5 rounded border border-brand-gold/30">
                     Required for WhatsApp Order

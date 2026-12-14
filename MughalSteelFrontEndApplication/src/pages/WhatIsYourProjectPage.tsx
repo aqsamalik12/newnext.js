@@ -14,6 +14,12 @@ import { useSEO } from '../utils/useSEO';
 import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 import { useCart } from '../context/CartContext';
 import type { ProjectDesignItem, ProjectSubcategoryItem, WhatIsYourProjectItem } from '../types';
+import { ThreeAnglePreview } from '../components/project/ThreeAnglePreview';
+import {
+  FABRICATION_ITEM_CARDS,
+  MATERIAL_SPEC_TIERS,
+  getCategoryUrduName,
+} from '../utils/bilingualCatalog';
 
 export const WhatIsYourProjectPage: React.FC = () => {
   const { category: routeCat, subcategory: routeSub, designId: routeDes } = useParams<{ 
@@ -204,8 +210,16 @@ export const WhatIsYourProjectPage: React.FC = () => {
     return null;
   }, [activeDesign, products]);
 
-  // Rate determination (from design or matched product)
-  const ratePerSqFt = activeDesign?.pricePerSqFt || matchedProduct?.pricePerSqFt || 2500;
+  // Material Specification Tier State ('product-base' preserves verified product rate; or 4 reference tiers)
+  const [selectedMaterialTierId, setSelectedMaterialTierId] = useState<string>('product-base');
+
+  // Rate determination (keeps product-specific rate separate from material-tier reference rates)
+  const baseProductRate = activeDesign?.pricePerSqFt || matchedProduct?.pricePerSqFt || 2500;
+  const activeMaterialTier = useMemo(
+    () => MATERIAL_SPEC_TIERS.find(t => t.id === selectedMaterialTierId) || null,
+    [selectedMaterialTierId]
+  );
+  const ratePerSqFt = activeMaterialTier ? activeMaterialTier.referenceRatePerSqFt : baseProductRate;
 
   // Real-time calculations
   const unitArea = useMemo(() => {
@@ -220,13 +234,22 @@ export const WhatIsYourProjectPage: React.FC = () => {
     return Math.round(unitArea * q * 100) / 100;
   }, [unitArea, quantity]);
 
-  const estimatedTotal = useMemo(() => {
+  const baseFabricationSubtotal = useMemo(() => {
     if (totalArea <= 0 || ratePerSqFt <= 0) return 0;
-    let base = totalArea * ratePerSqFt;
-    if (automation) base += 45000;
-    if (antiClimbSpikes) base += totalArea * 250;
-    return Math.round(base);
-  }, [totalArea, ratePerSqFt, automation, antiClimbSpikes]);
+    return Math.round(totalArea * ratePerSqFt);
+  }, [totalArea, ratePerSqFt]);
+
+  const automationSurcharge = useMemo(() => {
+    if (!automation || baseFabricationSubtotal <= 0) return 0;
+    return Math.round(baseFabricationSubtotal * 0.45);
+  }, [automation, baseFabricationSubtotal]);
+
+  const estimatedTotal = useMemo(() => {
+    if (baseFabricationSubtotal <= 0) return 0;
+    let total = baseFabricationSubtotal + automationSurcharge;
+    if (antiClimbSpikes) total += Math.round(totalArea * 250);
+    return Math.round(total);
+  }, [baseFabricationSubtotal, automationSurcharge, antiClimbSpikes, totalArea]);
 
   // Gallery images array
   const galleryImages = useMemo(() => {
@@ -295,10 +318,11 @@ export const WhatIsYourProjectPage: React.FC = () => {
     if (customSize) selectedCustomizations.push('Custom Driveway Size');
     if (customDesign) selectedCustomizations.push('Custom CNC Motif');
     if (colorChange) selectedCustomizations.push('Custom Powder Coat Color');
-    if (automation) selectedCustomizations.push('Motor Automation (+45K)');
+    if (automation) selectedCustomizations.push(`Motor Automation (+45% = Rs. ${automationSurcharge.toLocaleString()})`);
     if (antiClimbSpikes) selectedCustomizations.push('Anti-Climb Spikes');
 
     const notesSummary = [
+      activeMaterialTier ? `Material Tier: ${activeMaterialTier.title}` : '',
       selectedCustomizations.length > 0 ? `Customizations: ${selectedCustomizations.join(', ')}` : '',
       notes.trim() ? `Note: ${notes.trim()}` : ''
     ].filter(Boolean).join(' | ');
@@ -306,7 +330,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
     if (!activeDesign) return;
 
     addToCart({
-      id: `project-calc-${activeDesign.id}-${Date.now()}`,
+      id: `project-calc-${activeDesign.id}-${width}x${height}-${selectedMaterialTierId}-${automation ? 'auto' : 'std'}`,
       productId: activeDesign.id,
       productCode: designCode,
       productName: activeDesign.title,
@@ -316,10 +340,10 @@ export const WhatIsYourProjectPage: React.FC = () => {
       width: Number(width),
       height: Number(height),
       area: unitArea,
-      pricePerSqFt: ratePerSqFt,
-      material: 'Mild Steel',
-      finish: activeDesign.finishSpec || 'Matte Powder Coating',
-      gauge: activeDesign.gaugeSpec || '14-Gauge',
+      pricePerSqFt: automation ? Math.round(ratePerSqFt * 1.45) : ratePerSqFt,
+      material: activeMaterialTier ? activeMaterialTier.title : 'Mild Steel',
+      finish: activeMaterialTier ? activeMaterialTier.finishing : (activeDesign.finishSpec || 'Matte Powder Coating'),
+      gauge: activeMaterialTier ? activeMaterialTier.gauge : (activeDesign.gaugeSpec || '14-Gauge'),
       customNotes: notesSummary
     }, quantity || 1);
 
@@ -367,7 +391,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
     if (customSize) selectedCustomizations.push('Custom Driveway Opening Size');
     if (customDesign) selectedCustomizations.push('Custom Laser Motif Modification');
     if (colorChange) selectedCustomizations.push('Custom Powder Coat Color Specification');
-    if (automation) selectedCustomizations.push('Italian/German Motor Automation System (+Rs. 45,000)');
+    if (automation) selectedCustomizations.push(`Italian/German Motor Automation System (+45% = Rs. ${automationSurcharge.toLocaleString()})`);
     if (antiClimbSpikes) selectedCustomizations.push('Heavy Anti-Climb Wall Teeth & Security Spikes');
 
     // 4. Construct WhatsApp Message
@@ -564,24 +588,105 @@ export const WhatIsYourProjectPage: React.FC = () => {
       </div>
 
       {/* ===================================================================== */}
+      {/* PROGRESSIVE 4-STEP FABRICATION WORKFLOW BAR                           */}
+      {/* ===================================================================== */}
+      <div className="bg-[#070D19] border-b border-brand-light/25 py-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+            {[
+              {
+                num: 1,
+                label: 'STEP 1 — FABRICATION ITEM',
+                isActive: !activeCategory,
+                isCompleted: Boolean(activeCategory),
+                onClick: () => navigate('/what-is-your-project'),
+              },
+              {
+                num: 2,
+                label: 'STEP 2 — ITEMS',
+                isActive: Boolean(activeCategory && !activeSubcategory),
+                isCompleted: Boolean(activeSubcategory),
+                onClick: () => {
+                  if (activeCategory) {
+                    navigate(`/what-is-your-project/${activeCategory.category.toLowerCase().replace(/[\s&]+/g, '-')}`);
+                  }
+                },
+              },
+              {
+                num: 3,
+                label: 'STEP 3 — DESIGNS',
+                isActive: Boolean(activeCategory && activeSubcategory && !activeDesign),
+                isCompleted: Boolean(activeDesign),
+                onClick: () => {
+                  if (activeCategory && activeSubcategory) {
+                    const catSlug = activeCategory.category.toLowerCase().replace(/[\s&]+/g, '-');
+                    const subSlug = (activeSubcategory.slug || activeSubcategory.title).toLowerCase().replace(/[\s&]+/g, '-');
+                    navigate(`/what-is-your-project/${catSlug}/${subSlug}`);
+                  }
+                },
+              },
+              {
+                num: 4,
+                label: 'STEP 4 — 3D VIEW & RATE',
+                isActive: Boolean(activeDesign),
+                isCompleted: false,
+                onClick: () => {},
+              },
+            ].map((step) => (
+              <button
+                key={step.num}
+                type="button"
+                onClick={step.onClick}
+                disabled={!step.isActive && !step.isCompleted}
+                className={`px-3 py-2 rounded-lg border text-left transition-all flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono font-bold uppercase tracking-wider ${
+                  step.isActive
+                    ? 'bg-brand-gold text-brand-dark border-brand-gold shadow-lg shadow-brand-gold/20'
+                    : step.isCompleted
+                    ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/40 hover:border-brand-gold cursor-pointer'
+                    : 'bg-[#0B1222] text-slate-500 border-slate-800 cursor-not-allowed'
+                }`}
+              >
+                <span className="truncate">{step.label}</span>
+                {step.isCompleted ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                ) : (
+                  <span
+                    className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] shrink-0 ${
+                      step.isActive ? 'bg-brand-dark text-brand-gold' : 'bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    {step.num}
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* ===================================================================== */}
       {/* VIEW LEVEL 1: NO CATEGORY SELECTED -> DISPLAY ALL PROJECT CATEGORIES */}
       {/* ===================================================================== */}
       {!activeCategory && (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-8 animate-fade-in">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 space-y-10 animate-fade-in">
           
           {/* Header Hero */}
           <div className="text-center space-y-3 max-w-3xl mx-auto">
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-mono font-bold uppercase tracking-widest rounded-full">
               <Sparkles className="w-3 h-3 text-brand-gold" />
-              <span>Step 1: Select Your Project Type</span>
+              <span>STEP 01 — PROJECT ARCHITECTURE SELECTION</span>
             </div>
             
             <h1 className="text-2xl sm:text-4xl font-heading font-black uppercase text-stone-100 tracking-wide">
-              What Is Your Project?
+              WHAT IS YOUR PROJECT?
             </h1>
+
+            <p dir="rtl" lang="ur" className="text-xl sm:text-2xl font-bold text-brand-gold leading-relaxed">
+              آپ کا پروجیکٹ کس قسم کا ہے؟
+            </p>
             
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-sans">
-              Choose your project category below to discover specialized subcategories, browse real certified steel designs, calculate instant square foot pricing, and order directly on WhatsApp.
+              Choose your project category below to discover specialized subcategories, browse real certified steel designs, inspect 3 angles, calculate instant square foot pricing, and order directly on WhatsApp.
             </p>
           </div>
 
@@ -633,6 +738,9 @@ export const WhatIsYourProjectPage: React.FC = () => {
                       <h3 className="font-heading font-black text-base text-stone-100 group-hover:text-brand-gold transition-colors uppercase">
                         {cat.title || cat.category}
                       </h3>
+                      <p dir="rtl" lang="ur" className="text-sm font-bold text-brand-gold/90">
+                        {getCategoryUrduName(cat.category)}
+                      </p>
                       
                       <p className="text-xs text-slate-400 font-sans line-clamp-2 leading-relaxed">
                         {cat.tagline || cat.description}
@@ -664,6 +772,56 @@ export const WhatIsYourProjectPage: React.FC = () => {
                 </div>
               );
             })}
+          </div>
+
+          {/* =============================================================== */}
+          {/* DIRECT FABRICATION ITEM SELECTION (BILINGUAL ENGLISH + URDU)    */}
+          {/* =============================================================== */}
+          <div className="pt-6 border-t border-brand-light/30 space-y-5">
+            <div className="text-center space-y-1.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-mono font-bold uppercase tracking-widest rounded-full">
+                <Layers className="w-3 h-3" />
+                <span>Direct Item Selection</span>
+              </span>
+              <h2 className="text-xl sm:text-3xl font-heading font-black uppercase text-stone-100 tracking-wide">
+                SELECT FABRICATION ITEM
+              </h2>
+              <p dir="rtl" lang="ur" className="text-lg sm:text-xl font-bold text-brand-gold">
+                آئٹم منتخب کریں
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {FABRICATION_ITEM_CARDS.map((itemCard) => (
+                <button
+                  key={itemCard.id}
+                  type="button"
+                  onClick={() => navigate(`/products?item=${encodeURIComponent(itemCard.shopItemQuery)}`)}
+                  className="group bg-[#0A111F] border border-brand-light/50 hover:border-brand-gold rounded-xl p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-brand-gold/10 flex flex-col justify-between gap-3 cursor-pointer"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="w-10 h-10 rounded-lg bg-brand-gold/15 border border-brand-gold/40 flex items-center justify-center text-brand-gold">
+                        <ShieldCheck className="w-5 h-5" />
+                      </div>
+                      <span dir="rtl" lang="ur" className="text-sm font-bold text-brand-gold">
+                        {itemCard.urdu}
+                      </span>
+                    </div>
+                    <h3 className="font-heading font-black text-sm uppercase text-stone-100 group-hover:text-brand-gold transition-colors">
+                      {itemCard.title}
+                    </h3>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      {itemCard.description}
+                    </p>
+                  </div>
+                  <div className="pt-2 border-t border-brand-light/30 flex items-center justify-between text-[11px] font-bold text-brand-gold">
+                    <span>Browse Designs</span>
+                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
 
         </div>
@@ -890,17 +1048,22 @@ export const WhatIsYourProjectPage: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-8 animate-fade-in">
 
           {/* Subcategory Banner */}
-          <div className="bg-[#0C1527] border border-brand-gold/30 rounded-2xl p-6 sm:p-7 relative overflow-hidden shadow-xl">
+          <div className="bg-[#0C1527] border border-brand-gold/30 rounded-2xl p-6 sm:p-7 relative overflow-hidden shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 px-3 py-0.5 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-mono font-bold uppercase tracking-widest rounded-full">
-                  <span>Step 3: Browse Designs &amp; Calculate</span>
+                  <span>STEP 3 — DESIGNS</span>
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-heading font-black uppercase text-stone-100">
-                  {activeSubcategory.title}
-                </h1>
-                <p className="text-xs text-slate-300 font-sans max-w-xl">
-                  {activeSubcategory.description || `Browse available ${activeSubcategory.title.toLowerCase()} designs for ${activeCategory.category}. Click any design to calculate dimensions, pricing, and order directly on WhatsApp.`}
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <h1 className="text-2xl sm:text-3xl font-heading font-black uppercase text-stone-100">
+                    {activeSubcategory.title} DESIGNS
+                  </h1>
+                  <span dir="rtl" lang="ur" className="text-lg sm:text-xl font-bold text-brand-gold">
+                    منتخب شدہ ڈیزائنز
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 font-sans max-w-2xl">
+                  Click any product card to view Front, Back &amp; Side angles, try it on your home photo, and calculate exact pricing.
                 </p>
               </div>
 
@@ -930,6 +1093,14 @@ export const WhatIsYourProjectPage: React.FC = () => {
                   </div>
                 </div>
               )}
+            </div>
+
+            {/* 4 Key Feature Pills */}
+            <div className="flex flex-wrap gap-2 pt-3 border-t border-brand-light/30 text-[10px] font-mono font-bold uppercase tracking-wider">
+              <span className="px-2.5 py-1 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold">3-ANGLE INSPECTION</span>
+              <span className="px-2.5 py-1 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold">TRY AT HOME</span>
+              <span className="px-2.5 py-1 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold">CUSTOM SIZE RATE</span>
+              <span className="px-2.5 py-1 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-400">WHATSAPP ORDER</span>
             </div>
           </div>
 
@@ -1099,68 +1270,21 @@ export const WhatIsYourProjectPage: React.FC = () => {
           {/* Main Product Detail Grid: Left Media Gallery + Right Calculator */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
 
-            {/* LEFT COLUMN: MULTI-IMAGE GALLERY & DESIGN SPECS (6 COLS) */}
+            {/* LEFT COLUMN: 3-ANGLE INSPECTION & DESIGN SPECS (6 COLS) */}
             <div className="lg:col-span-6 space-y-5">
 
-              {/* Main Image Stage */}
-              <div className="relative aspect-[4/3] rounded-2xl overflow-hidden bg-black border border-brand-gold/40 shadow-2xl group select-none">
-                <img
-                  src={galleryImages[activeGalleryIndex] || activeDesign.image || FALLBACK_IMAGE_URL}
-                  alt={`${activeDesign.title} - View ${activeGalleryIndex + 1}`}
-                  onError={handleImageError}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-                
-                {/* Product Code Badge */}
-                <div className="absolute top-3 left-3 bg-black/85 backdrop-blur-md px-3 py-1.5 rounded-lg border border-brand-gold/50 text-xs font-mono text-brand-gold font-bold flex items-center gap-2 shadow-lg">
-                  <span className="w-2 h-2 rounded-full bg-brand-gold animate-pulse" />
-                  <span>Code: {activeDesign.productCode || activeDesign.associatedProductCode || 'MSF-CUSTOM'}</span>
-                </div>
-
-                {/* Subcategory Badge */}
-                <div className="absolute top-3 right-3 bg-black/85 backdrop-blur-md px-2.5 py-1.5 rounded-lg border border-white/20 text-[10px] font-mono text-slate-200">
-                  <span>{activeSubcategory.title}</span>
-                </div>
-
-                {/* Lightbox Trigger */}
-                <button
-                  type="button"
-                  onClick={() => setFullscreenImage(galleryImages[activeGalleryIndex] || activeDesign.image)}
-                  className="absolute bottom-3 left-3 p-2 rounded-lg bg-black/70 hover:bg-brand-gold hover:text-brand-dark text-white border border-stone-700 transition cursor-pointer shadow-lg"
-                  title="View full resolution"
-                >
-                  <Maximize2 className="w-4 h-4" />
-                </button>
-
-                {/* Try at Home Floating Button */}
-                <Link
-                  to={`/try-at-home?designId=${encodeURIComponent(activeDesign.id)}&category=${encodeURIComponent(activeCategory.category)}&subcategory=${encodeURIComponent(activeSubcategory.title)}&code=${encodeURIComponent(activeDesign.productCode || 'MSF')}&from=what-is-your-project`}
-                  className="absolute bottom-3 right-3 bg-gradient-to-r from-amber-500 to-brand-gold text-brand-dark hover:brightness-110 text-xs font-heading font-black px-3.5 py-2 rounded-lg shadow-xl transition flex items-center gap-1.5 uppercase tracking-wider"
-                >
-                  <Eye className="w-4 h-4" />
-                  <span>Try on House Photo →</span>
-                </Link>
-
-                {/* Prev / Next Arrows if multiple images */}
-                {galleryImages.length > 1 && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => setActiveGalleryIndex((activeGalleryIndex - 1 + galleryImages.length) % galleryImages.length)}
-                      className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/70 hover:bg-brand-gold hover:text-brand-dark text-white flex items-center justify-center transition border border-stone-700 cursor-pointer shadow"
-                    >
-                      <ChevronLeft className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveGalleryIndex((activeGalleryIndex + 1) % galleryImages.length)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/70 hover:bg-brand-gold hover:text-brand-dark text-white flex items-center justify-center transition border border-stone-700 cursor-pointer shadow"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </>
-                )}
-              </div>
+              {/* Three-Angle Inspection Component (FRONT VIEW / BACK VIEW / SIDE VIEW) */}
+              <ThreeAnglePreview
+                title={activeDesign.title}
+                productCode={activeDesign.productCode || activeDesign.associatedProductCode || 'MSF-CUSTOM'}
+                subcategoryLabel={activeSubcategory.title}
+                frontImage={galleryImages[0] || activeDesign.image}
+                backImage={galleryImages[1] || activeDesign.image}
+                sideImage={galleryImages[2] || activeDesign.image}
+                frameSpec="Side Depth: 3.5-inch Heavy Gauge Structural Frame"
+                onFullscreen={(url) => setFullscreenImage(url)}
+                tryAtHomeUrl={`/try-at-home?designId=${encodeURIComponent(activeDesign.id)}&category=${encodeURIComponent(activeCategory.category)}&subcategory=${encodeURIComponent(activeSubcategory.title)}&code=${encodeURIComponent(activeDesign.productCode || 'MSF')}&from=what-is-your-project`}
+              />
 
               {/* Thumbnails Row */}
               {galleryImages.length > 1 && (
@@ -1262,13 +1386,72 @@ export const WhatIsYourProjectPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* MATERIAL SPECIFICATION PANEL (BILINGUAL + 4 REFERENCE TIERS) */}
+              <div className="bg-[#0A101C] border border-brand-light/60 rounded-xl p-5 space-y-3.5 shadow-xl">
+                <div className="flex items-center justify-between border-b border-brand-light/30 pb-2.5">
+                  <div>
+                    <h3 className="font-heading font-black text-xs uppercase tracking-wider text-stone-100">
+                      MATERIAL SPECIFICATION
+                    </h3>
+                    <p dir="rtl" lang="ur" className="text-xs font-bold text-brand-gold mt-0.5">
+                      میٹریل کی تفصیل
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMaterialTierId('product-base')}
+                    className={`px-2.5 py-1 rounded text-[10px] font-mono font-bold border transition cursor-pointer ${
+                      selectedMaterialTierId === 'product-base'
+                        ? 'bg-brand-gold text-brand-dark border-brand-gold'
+                        : 'bg-black/50 text-slate-300 border-brand-light/50 hover:border-brand-gold'
+                    }`}
+                  >
+                    Product Base ({formatPrice(baseProductRate)}/sq.ft)
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {MATERIAL_SPEC_TIERS.map((tier) => {
+                    const isSelected = selectedMaterialTierId === tier.id;
+                    return (
+                      <button
+                        key={tier.id}
+                        type="button"
+                        onClick={() => setSelectedMaterialTierId(tier.id)}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                          isSelected
+                            ? 'bg-brand-gold/15 border-brand-gold ring-1 ring-brand-gold shadow-md'
+                            : 'bg-[#060B14] border-brand-light/40 hover:border-brand-gold/60'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <span className={`text-[11px] font-bold leading-snug ${isSelected ? 'text-brand-gold' : 'text-stone-100'}`}>
+                            {tier.title}
+                          </span>
+                          {isSelected && <CheckCircle2 className="w-4 h-4 text-brand-gold shrink-0" />}
+                        </div>
+                        <span dir="rtl" lang="ur" className="text-[11px] text-slate-300">
+                          {tier.urdu}
+                        </span>
+                        <div className="flex items-center justify-between pt-1 border-t border-brand-light/20 text-[10px] font-mono">
+                          <span className="text-slate-400">{tier.gauge}</span>
+                          <span className="text-brand-gold font-black">
+                            Rs. {tier.referenceRatePerSqFt.toLocaleString()} / sq.ft
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* CALCULATOR CARD */}
               <div className="bg-[#0A101C] border border-brand-gold/40 rounded-xl p-5 space-y-5 shadow-2xl">
                 
                 <div className="flex items-center justify-between border-b border-brand-light/30 pb-3">
                   <span className="font-heading font-black text-xs uppercase tracking-wider text-stone-100 flex items-center gap-2">
                     <Calculator className="w-4 h-4 text-brand-gold" />
-                    <span>Enter Your Dimensions for Instant Estimate</span>
+                    <span>ENTER SIZE (FEET)</span>
                   </span>
                   <span className="text-[10px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-500/40 px-2 py-0.5 rounded">
                     Live Calculator
@@ -1366,8 +1549,8 @@ export const WhatIsYourProjectPage: React.FC = () => {
 
                   {automation && (
                     <div className="flex justify-between text-amber-400">
-                      <span>Motor Automation Kit:</span>
-                      <strong>+Rs. 45,000</strong>
+                      <span>Motor Automation (+45%):</span>
+                      <strong>+Rs. {automationSurcharge.toLocaleString()}</strong>
                     </div>
                   )}
 
@@ -1429,7 +1612,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
                         onChange={(e) => setAutomation(e.target.checked)} 
                         className="rounded text-brand-gold accent-amber-500" 
                       />
-                      <span>Motor Automation (+45K)</span>
+                      <span>Motor Automation (+45%)</span>
                     </label>
                   </div>
 

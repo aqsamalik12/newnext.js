@@ -2,7 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useCallback } fr
 import type { 
   Product, Quote, Order, CustomDesign, Review,
   Discount, ContactMessage, ActivityLog, Testimonial, WebsiteSettings, BlogPost,
-  ServiceItem, ProjectShowcase, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem
+  ServiceItem, ProjectShowcase, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem,
+  Studio3DDesign
 } from '../types';
 import { SEED_PRODUCTS, SEED_TESTIMONIALS, SEED_BLOGS, SEED_SERVICES, SEED_PROJECTS, SEED_TEAM_MEMBERS, SEED_PROJECT_SHOWCASES, SEED_WHAT_IS_YOUR_PROJECT, PROJECT_CATEGORIES_DATA, type CategoryInfo } from '../data/seedData';
 import { apiRequest } from '../utils/api';
@@ -37,6 +38,10 @@ interface DataContextType {
   quotes: Quote[];
   orders: Order[];
   savedDesigns: CustomDesign[];
+  studio3DDesigns: Studio3DDesign[];
+  addStudio3DDesign: (design: Omit<Studio3DDesign, 'id' | 'designCode' | 'createdAt' | 'updatedAt'> & { id?: string; designCode?: string }) => Promise<Studio3DDesign>;
+  updateStudio3DDesign: (design: Studio3DDesign) => Promise<void>;
+  deleteStudio3DDesign: (id: string) => Promise<void>;
   reviews: Review[];
   settings: WebsiteSettings;
   updateSettings: (settings: WebsiteSettings) => Promise<void>;
@@ -149,6 +154,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [quotes, setQuotes] = useState<Quote[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [savedDesigns, setSavedDesigns] = useState<CustomDesign[]>([]);
+  const [studio3DDesigns, setStudio3DDesigns] = useState<Studio3DDesign[]>(() =>
+    readLocalCollection<Studio3DDesign>('studio_3d_designs', [])
+  );
   const [reviews, setReviews] = useState<Review[]>([]);
   const [settings, setSettings] = useState<WebsiteSettings>(() => {
     try {
@@ -1156,6 +1164,50 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSavedDesigns(prev => prev.filter(d => d.id !== id));
   };
 
+  const addStudio3DDesign = async (
+    design: Omit<Studio3DDesign, 'id' | 'designCode' | 'createdAt' | 'updatedAt'> & { id?: string; designCode?: string }
+  ): Promise<Studio3DDesign> => {
+    const now = new Date().toISOString();
+    const id = design.id || `s3d-${Date.now()}`;
+    const designCode = design.designCode || `MSF-3D-${String(Date.now()).slice(-6)}`;
+    const record: Studio3DDesign = {
+      ...design,
+      id,
+      designCode,
+      createdAt: now,
+      updatedAt: now,
+    };
+    setStudio3DDesigns(prev => {
+      const existsIdx = prev.findIndex(d => d.id === id);
+      const updated = existsIdx >= 0
+        ? prev.map((d, i) => (i === existsIdx ? { ...record, createdAt: d.createdAt } : d))
+        : [record, ...prev];
+      saveLocalCollection('studio_3d_designs', updated);
+      return updated;
+    });
+    return record;
+  };
+
+  const updateStudio3DDesign = async (design: Studio3DDesign): Promise<void> => {
+    const updatedRecord: Studio3DDesign = {
+      ...design,
+      updatedAt: new Date().toISOString(),
+    };
+    setStudio3DDesigns(prev => {
+      const updated = prev.map(d => (d.id === design.id ? updatedRecord : d));
+      saveLocalCollection('studio_3d_designs', updated);
+      return updated;
+    });
+  };
+
+  const deleteStudio3DDesign = async (id: string): Promise<void> => {
+    setStudio3DDesigns(prev => {
+      const updated = prev.filter(d => d.id !== id);
+      saveLocalCollection('studio_3d_designs', updated);
+      return updated;
+    });
+  };
+
   const addReview = async (review: Omit<Review, 'id' | 'date'>) => {
     const newRev: Review = {
       ...review,
@@ -1647,6 +1699,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       quotes,
       orders,
       savedDesigns,
+      studio3DDesigns,
+      addStudio3DDesign,
+      updateStudio3DDesign,
+      deleteStudio3DDesign,
       reviews,
       settings,
       updateSettings,
