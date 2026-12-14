@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import React, { useState } from 'react';
 import { Link } from '@/lib/router';
 import { useCart } from '../../context/CartContext';
@@ -128,7 +128,7 @@ export const CartDrawer: React.FC = () => {
                             </h4>
                           </div>
                           <span className="text-[11px] text-slate-400 block mt-0.5">
-                            {item.category} â€¢ {item.item}
+                            {item.category} • {item.item}
                           </span>
                         </div>
                       </div>
@@ -331,4 +331,3 @@ export const CartDrawer: React.FC = () => {
     </div>
   );
 };
-

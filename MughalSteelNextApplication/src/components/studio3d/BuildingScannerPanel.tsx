@@ -1,5 +1,4 @@
-﻿'use client';
-
+'use client';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Camera, Upload, RotateCcw, CheckCircle2, Sparkles, Eye, Trash2,
@@ -16,17 +15,17 @@ interface BuildingScannerPanelProps {
 }
 
 const FOUR_MAIN_SIDES: { id: Exclude<BuildingSide, 'roof'>; label: string; angle: string; hint: string }[] = [
-  { id: 'front', label: 'Front View', angle: '0Â°', hint: 'Main gate, porch & front elevation' },
-  { id: 'right', label: 'Right View', angle: '90Â°', hint: 'Right boundary wall, side balconies & windows' },
-  { id: 'rear', label: 'Rear View', angle: '180Â°', hint: 'Backyard facade, spiral stairs & service doors' },
-  { id: 'left', label: 'Left View', angle: '270Â°', hint: 'Left side elevation, louvers & window grills' },
+  { id: 'front', label: 'Front View', angle: '0°', hint: 'Main gate, porch & front elevation' },
+  { id: 'right', label: 'Right View', angle: '90°', hint: 'Right boundary wall, side balconies & windows' },
+  { id: 'rear', label: 'Rear View', angle: '180°', hint: 'Backyard facade, spiral stairs & service doors' },
+  { id: 'left', label: 'Left View', angle: '270°', hint: 'Left side elevation, louvers & window grills' },
 ];
 
 const SAMPLE_BUILDINGS = [
   {
     id: 'modern-1kanal',
     title: 'Modern 1-Kanal Villa',
-    subtitle: '50ft Ã— 45ft â€¢ 2 Stories',
+    subtitle: '50ft × 45ft • 2 Stories',
     calibration: { buildingWidthFt: 50, buildingDepthFt: 45, floorCount: 2, floorHeightFt: 11, referenceMode: 'known_reference' as const, referenceNote: 'Standard 1-Kanal (50ft front) calibrated reference' },
     images: {
       front: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80',
@@ -38,7 +37,7 @@ const SAMPLE_BUILDINGS = [
   {
     id: 'contemporary-10marla',
     title: '10-Marla Urban Residence',
-    subtitle: '35ft Ã— 40ft â€¢ 2 Stories',
+    subtitle: '35ft × 40ft • 2 Stories',
     calibration: { buildingWidthFt: 35, buildingDepthFt: 40, floorCount: 2, floorHeightFt: 10.5, referenceMode: 'known_reference' as const, referenceNote: 'Standard 10-Marla (35ft front) calibrated reference' },
     images: {
       front: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1200&q=80',
@@ -50,7 +49,7 @@ const SAMPLE_BUILDINGS = [
   {
     id: 'classical-farmhouse',
     title: 'Classical Estate / Farmhouse',
-    subtitle: '60ft Ã— 50ft â€¢ 2 Stories',
+    subtitle: '60ft × 50ft • 2 Stories',
     calibration: { buildingWidthFt: 60, buildingDepthFt: 50, floorCount: 2, floorHeightFt: 12, referenceMode: 'known_reference' as const, referenceNote: 'Estate facade (60ft front) calibrated reference' },
     images: {
       front: 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=1200&q=80',
@@ -217,7 +216,7 @@ export const BuildingScannerPanel: React.FC<BuildingScannerPanelProps> = ({
                 <div className="flex items-center gap-2">
                   <span className={`w-2.5 h-2.5 rounded-full ${cameraActive ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
                   <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                    Live Building Scanner â€” Active Target: {FOUR_MAIN_SIDES.find((s) => s.id === activeSide)?.label} ({FOUR_MAIN_SIDES.find((s) => s.id === activeSide)?.angle})
+                    Live Building Scanner — Active Target: {FOUR_MAIN_SIDES.find((s) => s.id === activeSide)?.label} ({FOUR_MAIN_SIDES.find((s) => s.id === activeSide)?.angle})
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
@@ -244,7 +243,7 @@ export const BuildingScannerPanel: React.FC<BuildingScannerPanelProps> = ({
                     <video ref={videoRef} playsInline muted autoPlay className="w-full h-full object-cover" />
                     <div className="pointer-events-none absolute inset-6 border border-[#F5C542]/45 rounded-xl">
                       <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-black/65 text-[#F5C542] text-[11px] font-mono font-bold">
-                        {FOUR_MAIN_SIDES.find((s) => s.id === activeSide)?.label} â€¢ {FOUR_MAIN_SIDES.find((s) => s.id === activeSide)?.angle}
+                        {FOUR_MAIN_SIDES.find((s) => s.id === activeSide)?.label} • {FOUR_MAIN_SIDES.find((s) => s.id === activeSide)?.angle}
                       </div>
                     </div>
                   </>
@@ -255,7 +254,7 @@ export const BuildingScannerPanel: React.FC<BuildingScannerPanelProps> = ({
                     </div>
                     <h3 className="text-sm font-bold text-white">Capture All 4 Sides of Your Building</h3>
                     <p className="text-xs text-slate-400 leading-relaxed">
-                      Capture Front (0Â°), Right (90Â°), Rear (180Â°), and Left (270Â°) elevations using your phone or laptop camera â€” or upload existing photos below.
+                      Capture Front (0°), Right (90°), Rear (180°), and Left (270°) elevations using your phone or laptop camera — or upload existing photos below.
                     </p>
                     {cameraError && (
                       <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-200 text-xs flex items-start gap-2 text-left">
@@ -423,7 +422,7 @@ export const BuildingScannerPanel: React.FC<BuildingScannerPanelProps> = ({
                     <div className="text-xs font-bold text-white truncate">{sample.title}</div>
                     <div className="text-[10px] text-slate-400 font-mono">{sample.subtitle}</div>
                   </div>
-                  <span className="text-[10px] font-bold text-[#F5C542] uppercase shrink-0">Load 3D â†’</span>
+                  <span className="text-[10px] font-bold text-[#F5C542] uppercase shrink-0">Load 3D →</span>
                 </button>
               ))}
             </div>
@@ -445,4 +444,3 @@ export const BuildingScannerPanel: React.FC<BuildingScannerPanelProps> = ({
     </div>
   );
 };
-

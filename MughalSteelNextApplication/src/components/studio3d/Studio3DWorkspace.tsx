@@ -1,5 +1,4 @@
-﻿'use client';
-
+'use client';
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from '@/lib/router';
 import {
@@ -61,7 +60,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
   const [customerName, setCustomerName] = useState(user ? user.displayName || `${user.firstName} ${user.lastName || ''}`.trim() : '');
   const [customerPhone, setCustomerPhone] = useState(user?.phone || '');
   const [customerCity, setCustomerCity] = useState(user?.addresses?.[0]?.city || 'Rawalpindi / Islamabad');
-  const [designTitle, setDesignTitle] = useState('My 360Â° Building Fabrication Project');
+  const [designTitle, setDesignTitle] = useState('My 360° Building Fabrication Project');
 
   const [lines, setLines] = useState<Studio3DLine[]>([]);
   const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
@@ -143,7 +142,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     });
     setLines((prev) => [...prev, newLine]);
     setSelectedLineId(newLine.id);
-    showToast(`Placed ${newLine.productCode} (${formatFeetAndInches(newLine.calibratedLengthFt)}) â€” ${formatPrice(newLine.estimatedPrice, true)}`);
+    showToast(`Placed ${newLine.productCode} (${formatFeetAndInches(newLine.calibratedLengthFt)}) — ${formatPrice(newLine.estimatedPrice, true)}`);
   };
 
   const updateSelectedLine = (patch: Partial<Studio3DLine>) => {
@@ -157,7 +156,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
   const handleSaveDesign = async () => {
     const saved = await addStudio3DDesign({
       id: savedDesignId || undefined, designCode: savedDesignCode || undefined,
-      title: designTitle.trim() || '360Â° Building Fabrication Project',
+      title: designTitle.trim() || '360° Building Fabrication Project',
       customerName: customerName.trim() || 'Walk-in Studio Client',
       customerPhone: customerPhone.trim() || 'Not Provided',
       customerEmail: user?.email || '', customerCity: customerCity.trim() || 'Pakistan',
@@ -167,7 +166,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
       estimatedTotalPKR: summary.estimatedTotalPKR, siteInstallation, status: 'saved',
     });
     setSavedDesignId(saved.id); setSavedDesignCode(saved.designCode);
-    showToast(`3D Design saved (${saved.designCode}) â€” synced with Admin Panel!`);
+    showToast(`3D Design saved (${saved.designCode}) — synced with Admin Panel!`);
     return { id: saved.id, code: saved.designCode };
   };
 
@@ -175,22 +174,22 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     if (lines.length === 0) { showToast('Draw at least one fabrication line on the 3D building first.'); return; }
     const { id, code } = await handleSaveDesign();
     const { addedCount, updatedCount } = addStudio3DDesignToCart(lines, code, id);
-    showToast(`Synced to Cart (${code}): ${addedCount} added, ${updatedCount} updated â€” no duplicates!`);
+    showToast(`Synced to Cart (${code}): ${addedCount} added, ${updatedCount} updated — no duplicates!`);
     setCartOpen(true);
   };
 
   const handleSendWhatsAppQuotation = async () => {
     if (lines.length === 0) { showToast('Draw at least one fabrication line before requesting a quotation.'); return; }
     const { code } = await handleSaveDesign();
-    let msg = `*MUGHAL STEEL FABRICATION â€” 360Â° 3D BUILDING STUDIO QUOTATION*\n\n`;
+    let msg = `*MUGHAL STEEL FABRICATION — 360° 3D BUILDING STUDIO QUOTATION*\n\n`;
     msg += `*Saved 3D Design Ref:* ${code}\n*Project:* ${designTitle}\n*Customer:* ${customerName || 'Client'} | ${customerPhone || 'To be confirmed'} (${customerCity})\n`;
-    msg += `*Scale:* ${calibration.referenceMode === 'estimated_preview' ? 'Approximate Visual Estimate' : `Calibrated (${calibration.buildingWidthFt}ft Ã— ${calibration.buildingDepthFt}ft, ${calibration.floorCount} Floors)`}\n\n`;
+    msg += `*Scale:* ${calibration.referenceMode === 'estimated_preview' ? 'Approximate Visual Estimate' : `Calibrated (${calibration.buildingWidthFt}ft × ${calibration.buildingDepthFt}ft, ${calibration.floorCount} Floors)`}\n\n`;
     lines.forEach((line, idx) => {
-      msg += `${idx + 1}. *${line.productCode}* â€” ${line.productName} (${line.buildingSide.toUpperCase()})\n`;
-      msg += `   ${formatFeetAndInches(line.calibratedLengthFt)} Ã— ${line.heightFt}ft | ${line.material} | ${line.gauge} | Est: *Rs. ${line.estimatedPrice.toLocaleString()}*\n`;
+      msg += `${idx + 1}. *${line.productCode}* — ${line.productName} (${line.buildingSide.toUpperCase()})\n`;
+      msg += `   ${formatFeetAndInches(line.calibratedLengthFt)} × ${line.heightFt}ft | ${line.material} | ${line.gauge} | Est: *Rs. ${line.estimatedPrice.toLocaleString()}*\n`;
     });
     msg += `\n*Estimated Overall Project Cost: Rs. ${summary.estimatedTotalPKR.toLocaleString()}*\n`;
-    msg += `3D Studio Link: ${window.location.origin}/#/try-at-home?design=${code}`;
+    msg += `3D Studio Link: ${window.location.origin}/try-at-home?design=${code}`;
     window.open(getWhatsAppUrl(msg), '_blank');
   };
 
@@ -203,16 +202,16 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
           <div className="flex items-start gap-3.5">
             <div className="w-11 h-11 rounded-xl bg-[#F5C542] text-[#070C15] flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/20"><Camera className="w-6 h-6" /></div>
             <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">Try at Home â€” Live Camera 360Â° Building Scanner &amp; 3D Fabrication Studio</h2>
-              <p className="text-xs text-slate-400 mt-0.5">Scan around your building in 360Â°, rotate 3D view, draw calibrated lines &amp; place Mughal Steel gates, railings, grills &amp; staircases with live PKR pricing.</p>
+              <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">Try at Home — Live Camera 360° Building Scanner &amp; 3D Fabrication Studio</h2>
+              <p className="text-xs text-slate-400 mt-0.5">Scan around your building in 360°, rotate 3D view, draw calibrated lines &amp; place Mughal Steel gates, railings, grills &amp; staircases with live PKR pricing.</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setActiveStep('scan')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${activeStep === 'scan' ? 'bg-[#F5C542] text-[#070C15] shadow-lg' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
-              <Camera className="w-4 h-4" /><span>Step A: 360Â° Camera Scan ({capturedSidesCount}/4)</span>
+              <Camera className="w-4 h-4" /><span>Step A: 360° Camera Scan ({capturedSidesCount}/4)</span>
             </button>
             <button type="button" onClick={() => setActiveStep('viewer')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${activeStep === 'viewer' ? 'bg-[#F5C542] text-[#070C15] shadow-lg' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
-              <PenTool className="w-4 h-4" /><span>Step B &amp; C: 360Â° View &amp; Draw Lines</span>
+              <PenTool className="w-4 h-4" /><span>Step B &amp; C: 360° View &amp; Draw Lines</span>
             </button>
           </div>
         </div>
@@ -243,7 +242,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">1. Select Fabrication Type</span>
-                  <span className="text-[10px] font-mono text-[#F5C542]">Active: {activeProduct?.productCode} â€¢ Rs. {(activeProduct?.pricePerSqFt || 0).toLocaleString()}</span>
+                  <span className="text-[10px] font-mono text-[#F5C542]">Active: {activeProduct?.productCode} • Rs. {(activeProduct?.pricePerSqFt || 0).toLocaleString()}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_FABRICATION_CATEGORIES.map((cat) => (
@@ -271,7 +270,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
                   <div className="relative">
                     <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
                     <select value={activeProduct?.id || ''} onChange={(e) => setSelectedProductId(e.target.value)} className="w-full pl-8 pr-2.5 py-2 rounded-lg bg-[#070D19] border border-slate-700 text-xs text-white">
-                      {filteredCatalogProducts.map((p) => <option key={p.id} value={p.id}>{p.productCode} â€” {p.name} (Rs. {(p.pricePerSqFt || 0).toLocaleString()})</option>)}
+                      {filteredCatalogProducts.map((p) => <option key={p.id} value={p.id}>{p.productCode} — {p.name} (Rs. {(p.pricePerSqFt || 0).toLocaleString()})</option>)}
                     </select>
                   </div>
                 </div>
@@ -305,7 +304,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
               <div className="grid grid-cols-2 gap-2.5">
                 <div className="p-2.5 rounded-xl bg-[#070D19] border border-slate-800">
                   <div className="text-[10px] font-mono uppercase text-slate-400">Drawn Lines / Items</div>
-                  <div className="text-sm font-extrabold text-white mt-0.5">{summary.totalLines} Lines â€¢ {summary.totalItems} Qty</div>
+                  <div className="text-sm font-extrabold text-white mt-0.5">{summary.totalLines} Lines • {summary.totalItems} Qty</div>
                 </div>
                 <div className="p-2.5 rounded-xl bg-[#070D19] border border-slate-800">
                   <div className="text-[10px] font-mono uppercase text-slate-400">Total Measured</div>
@@ -321,7 +320,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
                 {calibration.referenceMode === 'estimated_preview' ? (
                   <div className="mt-2 flex items-start gap-1.5 text-[10px] text-amber-300"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" /><span>Approximate visual estimate. Request site verification before confirming order.</span></div>
                 ) : (
-                  <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-emerald-400"><ShieldCheck className="w-3.5 h-3.5 shrink-0" /><span>Calibrated to {calibration.buildingWidthFt}ft Ã— {calibration.buildingDepthFt}ft building reference.</span></div>
+                  <div className="mt-1.5 flex items-center gap-1.5 text-[10px] text-emerald-400"><ShieldCheck className="w-3.5 h-3.5 shrink-0" /><span>Calibrated to {calibration.buildingWidthFt}ft × {calibration.buildingDepthFt}ft building reference.</span></div>
                 )}
               </div>
 
@@ -332,13 +331,13 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
                     <div key={line.id} onClick={() => setSelectedLineId(line.id)} className={`p-2.5 rounded-xl border cursor-pointer transition-all ${line.id === selectedLineId ? 'bg-[#F5C542]/10 border-[#F5C542]' : 'bg-[#070D19] border-slate-800 hover:border-slate-600'}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-[11px] font-bold text-white truncate">#{idx + 1} {line.productCode} â€” {line.productName}</div>
-                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">{line.buildingSide.toUpperCase()} â€¢ {formatFeetAndInches(line.calibratedLengthFt)} ({line.calibratedLengthFt}ft) Ã— {line.heightFt}ft â€¢ {line.material}</div>
+                          <div className="text-[11px] font-bold text-white truncate">#{idx + 1} {line.productCode} — {line.productName}</div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">{line.buildingSide.toUpperCase()} • {formatFeetAndInches(line.calibratedLengthFt)} ({line.calibratedLengthFt}ft) × {line.heightFt}ft • {line.material}</div>
                         </div>
                         <button type="button" onClick={(e) => { e.stopPropagation(); setLines((p) => p.filter((l) => l.id !== line.id)); if (selectedLineId === line.id) setSelectedLineId(null); }} className="p-1 text-slate-500 hover:text-red-400"><Trash2 className="w-3.5 h-3.5" /></button>
                       </div>
                       <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-slate-800/80 text-[10px] font-mono">
-                        <span className="text-slate-400">{line.pricingMethod === 'running_ft' ? `${line.calibratedLengthFt} r.ft Ã— Rs.${line.unitRate.toLocaleString()}` : `${line.areaSqFt} sq.ft Ã— Rs.${line.unitRate.toLocaleString()}`}</span>
+                        <span className="text-slate-400">{line.pricingMethod === 'running_ft' ? `${line.calibratedLengthFt} r.ft × Rs.${line.unitRate.toLocaleString()}` : `${line.areaSqFt} sq.ft × Rs.${line.unitRate.toLocaleString()}`}</span>
                         <span className="text-[#F5C542] font-bold">{formatPrice(line.estimatedPrice, true)}</span>
                       </div>
                     </div>
@@ -404,4 +403,3 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     </div>
   );
 };
-

@@ -1,6 +1,6 @@
-﻿'use client';
-
+'use client';
 import React, { useState } from 'react';
+import { Link } from '@/lib/router';
 import { Eye, Maximize2, Layers, ShieldCheck, Ruler } from 'lucide-react';
 import { handleImageError, FALLBACK_IMAGE_URL } from '../../utils/imageFallback';
 
@@ -44,8 +44,8 @@ export const ThreeAnglePreview: React.FC<ThreeAnglePreviewProps> = ({
       <div className="grid grid-cols-3 gap-2">
         {(
           [
-            { id: 'front', label: 'FRONT VIEW', sub: '0Â° Elevation' },
-            { id: 'back', label: 'BACK VIEW', sub: '180Â° Rear Frame' },
+            { id: 'front', label: 'FRONT VIEW', sub: '0° Elevation' },
+            { id: 'back', label: 'BACK VIEW', sub: '180° Rear Frame' },
             { id: 'side', label: 'SIDE VIEW', sub: 'Section & Depth' },
           ] as const
         ).map((tab) => {
@@ -120,19 +120,19 @@ export const ThreeAnglePreview: React.FC<ThreeAnglePreviewProps> = ({
                 Heavy Gauge Structural Box Frame
               </text>
               <text x="215" y="96" fill="#94A3B8" fontSize="10.5" fontFamily="monospace">
-                â€¢ Outer Tube: 3.5&quot; Ã— 2.0&quot; Solid MS
+                • Outer Tube: 3.5&quot; × 2.0&quot; Solid MS
               </text>
               <text x="215" y="116" fill="#94A3B8" fontSize="10.5" fontFamily="monospace">
-                â€¢ CNC Sheet Core: 14G / 16G Laser
+                • CNC Sheet Core: 14G / 16G Laser
               </text>
               <text x="215" y="136" fill="#94A3B8" fontSize="10.5" fontFamily="monospace">
-                â€¢ Hinges: Dual Heavy Ball-Bearing
+                • Hinges: Dual Heavy Ball-Bearing
               </text>
               <text x="215" y="156" fill="#94A3B8" fontSize="10.5" fontFamily="monospace">
-                â€¢ Welding: Full CO2 MIG Continuous
+                • Welding: Full CO2 MIG Continuous
               </text>
               <text x="215" y="176" fill="#34D399" fontSize="10.5" fontFamily="monospace" fontWeight="bold">
-                â€¢ Coat: Zinc Primer + 200Â°C Powder
+                • Coat: Zinc Primer + 200°C Powder
               </text>
             </svg>
 
@@ -173,7 +173,7 @@ export const ThreeAnglePreview: React.FC<ThreeAnglePreviewProps> = ({
           <Layers className="w-3 h-3 text-brand-gold" />
           <span>
             {angle === 'front' ? 'FRONT VIEW' : angle === 'back' ? 'BACK VIEW' : 'SIDE VIEW'}
-            {subcategoryLabel ? ` â€¢ ${subcategoryLabel}` : ''}
+            {subcategoryLabel ? ` • ${subcategoryLabel}` : ''}
           </span>
         </div>
 
@@ -191,16 +191,15 @@ export const ThreeAnglePreview: React.FC<ThreeAnglePreviewProps> = ({
 
         {/* Bottom Right Try at Home Trigger */}
         {tryAtHomeUrl && (
-          <a
-            href={`#${tryAtHomeUrl}`}
+          <Link
+            to={tryAtHomeUrl}
             className="absolute bottom-3 right-3 bg-gradient-to-r from-amber-500 to-brand-gold text-brand-dark hover:brightness-110 text-xs font-heading font-black px-3.5 py-2 rounded-lg shadow-xl transition flex items-center gap-1.5 uppercase tracking-wider"
           >
             <Eye className="w-4 h-4" />
-            <span>Try at Home â†’</span>
-          </a>
+            <span>Try at Home →</span>
+          </Link>
         )}
       </div>
     </div>
   );
 };
-

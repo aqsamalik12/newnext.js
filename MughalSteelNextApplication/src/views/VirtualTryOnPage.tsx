@@ -431,7 +431,7 @@ export const VirtualTryOnPage: React.FC = () => {
   const handleWhatsAppSend = () => {
     const rawPhoto = selectedProduct.frontImage || selectedProduct.images?.[0] || '';
     const designPhoto = (rawPhoto.startsWith('http://') || rawPhoto.startsWith('https://')) ? rawPhoto : '';
-    const productUrl = `${window.location.origin}/#/product/${selectedProduct.slug}`;
+    const productUrl = `${window.location.origin}/product/${selectedProduct.slug}`;
 
     const msg = `*MUGHAL STEEL TRY-AT-HOME VISUALIZER INQUIRY*\n\n` +
       `*Product Details:*\n` +

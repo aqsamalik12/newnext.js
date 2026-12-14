@@ -1,22 +1,33 @@
 export const PROJECT_CATEGORY_URDU: Record<string, string> = {
-  'Housing Society': 'ہاؤسنگ سوسائٹی',
-  'Modern Home': 'ماڈرن ڈیزائن ہوم',
-  'Modern Design': 'ماڈرن ڈیزائن ہوم',
-  'Classical Home': 'کلاسیکل ہومز',
-  'Classical Homes': 'کلاسیکل ہومز',
-  'Commercial': 'کمرشل پلازہ',
-  'Modern Farmhouse': 'ماڈرن فارم ہاؤس',
-  'Classical Farmhouse': 'کلاسیکل فارم ہاؤس',
-  'Village House': 'ولیج ہوم',
-  'Village Home': 'ولیج ہوم',
-  'Farm': 'ایگریکلچرل فارم ہاؤس',
-  'Agricultural Farmhouse': 'ایگریکلچرل فارم ہاؤس',
-  'Small Villa': 'سمال ولا',
-  'Aluminum & Glass': 'ایلومینیم اینڈ گلاس',
+  'housing society': 'ہاؤسنگ سوسائٹی',
+  'modern home': 'ماڈرن ڈیزائن ہوم',
+  'modern design': 'ماڈرن ڈیزائن ہوم',
+  'modern style & designer homes': 'ماڈرن اسٹائل اینڈ ڈیزائنر ہومز',
+  'classical home': 'کلاسیکل ہومز',
+  'classical homes': 'کلاسیکل ہومز',
+  'commercial': 'کمرشل پلازہ',
+  'modern farmhouse': 'ماڈرن فارم ہاؤس',
+  'classical farmhouse': 'کلاسیکل فارم ہاؤس',
+  'village house': 'ولیج ہوم',
+  'village home': 'ولیج ہوم',
+  'farm': 'ایگریکلچرل فارم ہاؤس',
+  'agricultural farmhouse': 'ایگریکلچرل فارم ہاؤس',
+  'small villa': 'سمال ولا',
+  'aluminum & glass': 'ایلومینیم اینڈ گلاس',
 };
 
 export function getCategoryUrduName(category: string): string {
-  return PROJECT_CATEGORY_URDU[category] || 'اسٹیل فیبریکیشن پروجیکٹ';
+  const key = (category || '').trim().toLowerCase();
+  if (PROJECT_CATEGORY_URDU[key]) return PROJECT_CATEGORY_URDU[key];
+  if (key.includes('modern')) return 'ماڈرن اسٹائل اینڈ ڈیزائنر ہومز';
+  if (key.includes('housing')) return 'ہاؤسنگ سوسائٹی';
+  if (key.includes('classic')) return 'کلاسیکل ہومز';
+  if (key.includes('farm')) return 'فارم ہاؤس';
+  if (key.includes('village')) return 'ولیج ہوم';
+  if (key.includes('commercial')) return 'کمرشل پلازہ';
+  if (key.includes('villa')) return 'سمال ولا';
+  if (key.includes('aluminum') || key.includes('glass')) return 'ایلومینیم اینڈ گلاس';
+  return 'اسٹیل فیبریکیشن پروجیکٹ';
 }
 
 export interface FabricationItemCardInfo {

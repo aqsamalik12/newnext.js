@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import type { CartItem, Studio3DLine } from '../types';
 import { useData } from './DataContext';
@@ -215,7 +215,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isCalibrated: line.isCalibrated,
         from3DStudio: true,
         studioLineId: line.id,
-        customNotes: `3D Studio (${designCode}) â€¢ ${line.buildingSide.toUpperCase()} Side â€¢ ${line.surfaceName} â€¢ ${line.material} (${line.gauge}) â€¢ ${line.isCalibrated ? 'Calibrated' : 'Approx. Preview'}`,
+        customNotes: `3D Studio (${designCode}) • ${line.buildingSide.toUpperCase()} Side • ${line.surfaceName} • ${line.material} (${line.gauge}) • ${line.isCalibrated ? 'Calibrated' : 'Approx. Preview'}`,
       };
 
       const existingIdx = updatedCart.findIndex(
@@ -315,7 +315,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
     const totalArea = cart.reduce((sum, item) => sum + (item.area * item.quantity), 0);
 
-    let msg = `*Mughal Steel Fabrication â€“ New Inquiry*\n\n`;
+    let msg = `*Mughal Steel Fabrication – New Inquiry*\n\n`;
     msg += `*Customer Details:*\n`;
     msg += `Name: ${customerName}\n`;
     msg += `Phone: ${customerPhone}\n`;
@@ -327,8 +327,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const area = Number(item.area || ((item.width || 1) * (item.height || 1)) || 0);
       const qty = Number(item.quantity || 1);
       const lineTotal = Number(item.totalPrice != null ? item.totalPrice : Math.round(area * rate * qty));
-      msg += `${idx + 1}. ${item.productCode || 'ITEM'} â€“ ${item.productName || 'Fabrication Item'}\n`;
-      msg += `Size: ${item.width || 0}ft Ã— ${item.height || 0}ft | Area: ${area} Sq.ft\n`;
+      msg += `${idx + 1}. ${item.productCode || 'ITEM'} – ${item.productName || 'Fabrication Item'}\n`;
+      msg += `Size: ${item.width || 0}ft × ${item.height || 0}ft | Area: ${area} Sq.ft\n`;
       if (item.material || item.gauge || item.finish) {
         msg += `Specs: ${item.material || 'Mild Steel'}${item.gauge ? ` | ${item.gauge}` : ''}${item.finish ? ` | ${item.finish}` : ''}\n`;
       }
@@ -388,4 +388,3 @@ export const useCart = (): CartContextType => {
   }
   return context;
 };
-

@@ -1,5 +1,4 @@
-﻿'use client';
-
+'use client';
 import React, { useState } from 'react';
 import {
   Plus, Trash2, Save, RotateCcw, CheckCircle2, DollarSign, Layers,
@@ -163,7 +162,7 @@ export const AdminPricingCmsPanel: React.FC = () => {
                   {
                     id: `tier-${Date.now()}`,
                     title: 'New Custom Steel Material',
-                    urdu: 'Ù†ÛŒØ§ Ø§Ø³Ù¹ÛŒÙ„ Ù…ÛŒÙ¹Ø±ÛŒÙ„',
+                    urdu: 'نیا اسٹیل میٹریل',
                     gauge: '14-Gauge',
                     finishing: 'Powder Coat',
                     referenceRatePerSqFt: 1600,
@@ -286,7 +285,7 @@ export const AdminPricingCmsPanel: React.FC = () => {
                   {
                     id: `fab-${Date.now()}`,
                     title: 'New Fabrication Item',
-                    urdu: 'Ù†ÛŒØ§ Ø¢Ø¦Ù¹Ù…',
+                    urdu: 'نیا آئٹم',
                     description: 'Custom steel fabrication work.',
                     shopItemQuery: 'Front Gates',
                   },
@@ -464,7 +463,7 @@ export const AdminPricingCmsPanel: React.FC = () => {
                   onClick={() => setDraft((d) => ({ ...d, studioCoatings: d.studioCoatings.filter((x) => x !== c) }))}
                   className="text-red-400 hover:text-red-300"
                 >
-                  Ã—
+                  ×
                 </button>
               </span>
             ))}
@@ -524,10 +523,10 @@ export const AdminPricingCmsPanel: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-heading font-bold text-sm uppercase text-brand-gold">
-              6. Every Product â€” Inline Rate, Photo, Formula &amp; Delete Manager ({products.length})
+              6. Every Product — Inline Rate, Photo, Formula &amp; Delete Manager ({products.length})
             </h3>
             <p className="text-[11px] text-slate-400">
-              Edit any product&apos;s rate/sq.ft, running-ft rate, unit price, name, or upload a new photo directly â€” updates instantly across Shop, Calculators &amp; 3D Studio.
+              Edit any product&apos;s rate/sq.ft, running-ft rate, unit price, name, or upload a new photo directly — updates instantly across Shop, Calculators &amp; 3D Studio.
             </p>
           </div>
           <div className="relative w-64">
@@ -627,4 +626,3 @@ export const AdminPricingCmsPanel: React.FC = () => {
     </div>
   );
 };
-

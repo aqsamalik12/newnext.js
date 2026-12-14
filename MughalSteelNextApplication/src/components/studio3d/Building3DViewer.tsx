@@ -1,5 +1,4 @@
-﻿'use client';
-
+'use client';
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -473,14 +472,14 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
     groundCore.position.set(0, groundH / 2, 0); groundCore.castShadow = true; groundCore.receiveShadow = true;
     group.add(groundCore);
 
-    const fPlane = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.8, groundH - 0.4), loadSideMat(scanImages.front, 'Front View', '0Â°', W / groundH));
-    fPlane.position.set(0, groundH / 2, D / 2 + 0.06); fPlane.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Front Facade (0Â°)' };
-    const rPlane = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.8, groundH - 0.4), loadSideMat(scanImages.rear, 'Rear View', '180Â°', W / groundH));
-    rPlane.position.set(0, groundH / 2, -D / 2 - 0.06); rPlane.rotation.y = Math.PI; rPlane.userData = { drawable: true, buildingSide: 'rear', surfaceName: 'Rear Facade (180Â°)' };
-    const rtPlane = new THREE.Mesh(new THREE.PlaneGeometry(D - 0.8, groundH - 0.4), loadSideMat(scanImages.right, 'Right View', '90Â°', D / groundH));
-    rtPlane.position.set(W / 2 + 0.06, groundH / 2, 0); rtPlane.rotation.y = Math.PI / 2; rtPlane.userData = { drawable: true, buildingSide: 'right', surfaceName: 'Right Facade (90Â°)' };
-    const ltPlane = new THREE.Mesh(new THREE.PlaneGeometry(D - 0.8, groundH - 0.4), loadSideMat(scanImages.left, 'Left View', '270Â°', D / groundH));
-    ltPlane.position.set(-W / 2 - 0.06, groundH / 2, 0); ltPlane.rotation.y = -Math.PI / 2; ltPlane.userData = { drawable: true, buildingSide: 'left', surfaceName: 'Left Facade (270Â°)' };
+    const fPlane = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.8, groundH - 0.4), loadSideMat(scanImages.front, 'Front View', '0°', W / groundH));
+    fPlane.position.set(0, groundH / 2, D / 2 + 0.06); fPlane.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Front Facade (0°)' };
+    const rPlane = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.8, groundH - 0.4), loadSideMat(scanImages.rear, 'Rear View', '180°', W / groundH));
+    rPlane.position.set(0, groundH / 2, -D / 2 - 0.06); rPlane.rotation.y = Math.PI; rPlane.userData = { drawable: true, buildingSide: 'rear', surfaceName: 'Rear Facade (180°)' };
+    const rtPlane = new THREE.Mesh(new THREE.PlaneGeometry(D - 0.8, groundH - 0.4), loadSideMat(scanImages.right, 'Right View', '90°', D / groundH));
+    rtPlane.position.set(W / 2 + 0.06, groundH / 2, 0); rtPlane.rotation.y = Math.PI / 2; rtPlane.userData = { drawable: true, buildingSide: 'right', surfaceName: 'Right Facade (90°)' };
+    const ltPlane = new THREE.Mesh(new THREE.PlaneGeometry(D - 0.8, groundH - 0.4), loadSideMat(scanImages.left, 'Left View', '270°', D / groundH));
+    ltPlane.position.set(-W / 2 - 0.06, groundH / 2, 0); ltPlane.rotation.y = -Math.PI / 2; ltPlane.userData = { drawable: true, buildingSide: 'left', surfaceName: 'Left Facade (270°)' };
     group.add(fPlane, rPlane, rtPlane, ltPlane);
 
     const colGeo = new THREE.BoxGeometry(1.1, groundH + 0.2, 1.1);
@@ -571,7 +570,7 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
       <div className="px-3 sm:px-4 py-2.5 bg-[#0D1628] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <button type="button" onClick={() => setToolMode('rotate')} className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${toolMode === 'rotate' ? 'bg-[#F5C542] text-[#070C15] shadow-md shadow-amber-500/20' : 'bg-[#142038] text-slate-300 border border-slate-700 hover:border-[#F5C542]/50'}`}>
-            <Rotate3d className="w-3.5 h-3.5" /><span>360Â° Rotate</span>
+            <Rotate3d className="w-3.5 h-3.5" /><span>360° Rotate</span>
           </button>
           <button type="button" onClick={() => setToolMode('draw')} className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${toolMode === 'draw' ? 'bg-[#F5C542] text-[#070C15] shadow-md shadow-amber-500/20' : 'bg-[#142038] text-slate-300 border border-slate-700 hover:border-[#F5C542]/50'}`}>
             <PenTool className="w-3.5 h-3.5" /><span>Draw Line</span>
@@ -583,7 +582,7 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
-          {([{ id: 'front', label: 'Front (0Â°)' }, { id: 'right', label: 'Right (90Â°)' }, { id: 'rear', label: 'Rear (180Â°)' }, { id: 'left', label: 'Left (270Â°)' }, { id: 'roof', label: 'Roof / Top' }] as const).map((v) => (
+          {([{ id: 'front', label: 'Front (0°)' }, { id: 'right', label: 'Right (90°)' }, { id: 'rear', label: 'Rear (180°)' }, { id: 'left', label: 'Left (270°)' }, { id: 'roof', label: 'Roof / Top' }] as const).map((v) => (
             <button key={v.id} type="button" onClick={() => moveCameraToView(v.id)} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${activeView === v.id ? 'bg-[#F5C542]/20 border border-[#F5C542] text-[#F5C542]' : 'bg-[#121D33] border border-slate-700/80 text-slate-300 hover:text-white'}`}>
               {v.label}
             </button>
@@ -612,7 +611,7 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
                   <span className="leading-snug"><strong className="text-[#F5C542]">Draw Line Ready ({activeProductLabel}):</strong> Click start &amp; end points on any facade, balcony, or wall.</span>
                 )
               ) : (
-                <span className="leading-snug"><strong className="text-white">360Â° Interactive View:</strong> Drag to rotate â€¢ Scroll to zoom â€¢ Click any item to edit.</span>
+                <span className="leading-snug"><strong className="text-white">360° Interactive View:</strong> Drag to rotate • Scroll to zoom • Click any item to edit.</span>
               )}
             </div>
             {toolMode === 'draw' && hoverSurfaceLabel && (
@@ -621,7 +620,7 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
           </div>
           <div className="hidden sm:flex flex-col items-end gap-1.5 shrink-0">
             <div className={`px-3 py-1.5 rounded-lg backdrop-blur-md border text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 ${isCalibrated ? 'bg-emerald-950/85 border-emerald-500/40 text-emerald-300' : 'bg-amber-950/85 border-amber-500/40 text-amber-300'}`}>
-              {isCalibrated ? <><CheckCircle2 className="w-3.5 h-3.5" /><span>Calibrated Scale ({calibration.buildingWidthFt}ft Ã— {calibration.buildingDepthFt}ft)</span></> : <><AlertCircle className="w-3.5 h-3.5" /><span>Textured Architectural Preview (Approx.)</span></>}
+              {isCalibrated ? <><CheckCircle2 className="w-3.5 h-3.5" /><span>Calibrated Scale ({calibration.buildingWidthFt}ft × {calibration.buildingDepthFt}ft)</span></> : <><AlertCircle className="w-3.5 h-3.5" /><span>Textured Architectural Preview (Approx.)</span></>}
             </div>
             <div className="px-2.5 py-1 rounded-md bg-black/70 border border-slate-700/70 text-[10px] font-mono text-slate-300 flex items-center gap-1.5">
               <Compass className="w-3 h-3 text-[#F5C542]" /><span>{lines.length} {lines.length === 1 ? 'Fabrication Line' : 'Fabrication Lines'} Placed</span>
@@ -632,4 +631,3 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
     </div>
   );
 };
-

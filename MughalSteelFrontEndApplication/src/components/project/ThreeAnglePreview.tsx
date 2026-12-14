@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Eye, Maximize2, Layers, ShieldCheck, Ruler } from 'lucide-react';
 import { handleImageError, FALLBACK_IMAGE_URL } from '../../utils/imageFallback';
 
@@ -189,13 +190,13 @@ export const ThreeAnglePreview: React.FC<ThreeAnglePreviewProps> = ({
 
         {/* Bottom Right Try at Home Trigger */}
         {tryAtHomeUrl && (
-          <a
-            href={`#${tryAtHomeUrl}`}
+          <Link
+            to={tryAtHomeUrl}
             className="absolute bottom-3 right-3 bg-gradient-to-r from-amber-500 to-brand-gold text-brand-dark hover:brightness-110 text-xs font-heading font-black px-3.5 py-2 rounded-lg shadow-xl transition flex items-center gap-1.5 uppercase tracking-wider"
           >
             <Eye className="w-4 h-4" />
             <span>Try at Home →</span>
-          </a>
+          </Link>
         )}
       </div>
     </div>

@@ -1,5 +1,4 @@
-﻿'use client';
-
+'use client';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
 
@@ -205,4 +204,3 @@ export const LuxuryMotionChrome: React.FC = () => {
     </>
   );
 };
-

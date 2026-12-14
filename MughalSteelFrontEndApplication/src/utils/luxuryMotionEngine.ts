@@ -65,8 +65,15 @@ export function initLuxuryMotionEngine(): () => void {
       let cascadeIndex = 0;
       targets.forEach((el) => {
         if (el.dataset.msfAnimBound === '1') return;
-        // Skip tiny utility wrappers, hidden elements, or 3D WebGL canvas wrappers
-        if (el.closest('#home') || el.querySelector('canvas') || el.offsetHeight < 36) {
+        // Skip elements inside hero, 3D canvas, forms, inputs, or large layout columns
+        const cls = typeof el.className === 'string' ? el.className : '';
+        const isLayoutColumn = /col-span-/.test(cls);
+        if (
+          el.closest('#home') ||
+          el.querySelector('canvas') ||
+          el.offsetHeight < 36 ||
+          isLayoutColumn
+        ) {
           el.dataset.msfAnimBound = '1';
           return;
         }
@@ -74,7 +81,7 @@ export function initLuxuryMotionEngine(): () => void {
 
         const isGridCard = Boolean(el.parentElement?.className?.includes('grid'));
         const variant = isGridCard
-          ? ANIM_VARIANTS[cascadeIndex % 2 === 0 ? 0 : 3] // crisp 3D up + spring zoom mix on grid cards
+          ? ANIM_VARIANTS[cascadeIndex % 2 === 0 ? 0 : 3]
           : ANIM_VARIANTS[cascadeIndex % ANIM_VARIANTS.length];
 
         el.classList.add(variant);
@@ -82,8 +89,16 @@ export function initLuxuryMotionEngine(): () => void {
         el.style.setProperty('--msf-delay', `${delayMs}ms`);
         cascadeIndex += 1;
 
-        // Also enable 3D tilt on every card-like grid child
-        if (isGridCard && el.offsetHeight >= 110 && el.offsetWidth >= 150) {
+        // Only attach 3D tilt to compact interactive cards (never to forms, inputs, tables, or big panels!)
+        const hasInteractiveControls = Boolean(el.querySelector('input, select, textarea, form, table, canvas'));
+        if (
+          isGridCard &&
+          !hasInteractiveControls &&
+          el.offsetHeight >= 110 &&
+          el.offsetHeight <= 560 &&
+          el.offsetWidth >= 150 &&
+          el.offsetWidth <= 520
+        ) {
           el.classList.add('msf-card-3d');
         }
 

@@ -258,7 +258,7 @@ export const ProductDetailPage: React.FC = () => {
 
     const rawPhoto = galleryViews[activeImageIndex]?.url || galleryViews[0]?.url || product.frontImage || product.images?.[0] || '';
     const designPhoto = (rawPhoto.startsWith('http://') || rawPhoto.startsWith('https://')) ? rawPhoto : '';
-    const productPageUrl = `${window.location.origin}/#/product/${product.slug}`;
+    const productPageUrl = `${window.location.origin}/product/${product.slug}`;
 
     const msg = `*MUGHAL STEEL FABRICATION ORDER*\n\n` +
       `🖼️ *PRODUCT DESIGN PHOTO LINK:*\n` +
