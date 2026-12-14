@@ -89,7 +89,7 @@ export function initLuxuryMotionEngine(): () => void {
         el.style.setProperty('--msf-delay', `${delayMs}ms`);
         cascadeIndex += 1;
 
-        // Only attach 3D tilt to compact interactive cards (never to forms, inputs, tables, or big panels!)
+        // Only attach 3D tilt + living float wave to compact interactive cards (never to forms, inputs, tables, or big panels!)
         const hasInteractiveControls = Boolean(el.querySelector('input, select, textarea, form, table, canvas'));
         if (
           isGridCard &&
@@ -99,7 +99,9 @@ export function initLuxuryMotionEngine(): () => void {
           el.offsetWidth >= 150 &&
           el.offsetWidth <= 520
         ) {
-          el.classList.add('msf-card-3d');
+          el.classList.add('msf-card-3d', 'msf-living-card');
+          el.style.setProperty('--msf-float-dur', `${(5.0 + (cascadeIndex % 4) * 0.65).toFixed(2)}s`);
+          el.style.setProperty('--msf-float-delay', `${((cascadeIndex % 5) * 0.55).toFixed(2)}s`);
         }
 
         // Above-the-fold elements trigger smoothly on next frame so the user SEES them cascade in!
@@ -113,6 +115,27 @@ export function initLuxuryMotionEngine(): () => void {
         } else {
           revealObserver?.observe(el);
         }
+      });
+
+      // Animate badges and feature icons with continuous living float/sway
+      const badges = document.querySelectorAll<HTMLElement>(
+        'main [class*="rounded-full"][class*="border-brand-gold"], main [class*="bg-brand-gold/15"][class*="rounded"]'
+      );
+      badges.forEach((b, i) => {
+        if (b.dataset.msfBadgeBound === '1' || b.closest('canvas')) return;
+        b.dataset.msfBadgeBound = '1';
+        b.classList.add('msf-living-badge');
+        b.style.animationDelay = `${(i % 4) * 0.45}s`;
+      });
+
+      const iconBoxes = document.querySelectorAll<HTMLElement>(
+        'main .grid div[class*="w-10"][class*="h-10"], main .grid div[class*="w-12"][class*="h-12"]'
+      );
+      iconBoxes.forEach((box, i) => {
+        if (box.dataset.msfIconBound === '1' || box.closest('canvas')) return;
+        box.dataset.msfIconBound = '1';
+        box.classList.add('msf-living-icon');
+        box.style.animationDelay = `${(i % 5) * 0.35}s`;
       });
     };
 

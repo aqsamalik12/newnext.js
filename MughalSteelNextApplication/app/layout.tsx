@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import '../src/styles/luxuryMotion.css';
 import { Providers } from '@/components/Providers';
 import { SiteChrome } from '@/components/layout/SiteChrome';
 
