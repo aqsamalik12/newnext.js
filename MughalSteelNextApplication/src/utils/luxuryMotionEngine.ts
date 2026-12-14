@@ -152,10 +152,19 @@ export function initLuxuryMotionEngine(): () => void {
     });
   }
 
-  // 3. Universal Pronounced 3D Perspective Card Tilt + Gold Spotlight (Works on EVERY card!)
+  // 3. Universal Pronounced 3D Perspective Card Tilt + Gold Spotlight (ALL cards, testimonials, price builder, yard showcase & quotation forms!)
   if (isFinePointer) {
-    const tiltSelector =
-      '.msf-card-3d, .card-interactive, .card-hover, article, main .grid > div, main .grid > a, main .grid > button';
+    const tiltSelector = [
+      '.msf-card-3d',
+      '.card-interactive',
+      '.card-hover',
+      'article',
+      'main form[class*="border"]',
+      'main .grid > div[class*="col-span-"]',
+      'main .grid > div',
+      'main .grid > a',
+      'main .grid > button',
+    ].join(', ');
 
     let activeTiltedEl: HTMLElement | null = null;
 
@@ -166,8 +175,19 @@ export function initLuxuryMotionEngine(): () => void {
     };
 
     const handlePointerMove = (e: PointerEvent) => {
-      const candidate = (e.target as HTMLElement | null)?.closest<HTMLElement>(tiltSelector);
+      const rawTarget = e.target as HTMLElement | null;
+      if (!rawTarget) return;
 
+      // Never tilt WebGL 3D Studio canvas containers
+      if (rawTarget.closest('canvas')) {
+        if (activeTiltedEl) {
+          resetTilt(activeTiltedEl);
+          activeTiltedEl = null;
+        }
+        return;
+      }
+
+      const candidate = rawTarget.closest<HTMLElement>(tiltSelector);
       if (!candidate) {
         if (activeTiltedEl) {
           resetTilt(activeTiltedEl);
@@ -176,18 +196,15 @@ export function initLuxuryMotionEngine(): () => void {
         return;
       }
 
-      // Skip huge layout wrappers, forms, inputs, tables, or WebGL canvases
-      const cls = typeof candidate.className === 'string' ? candidate.className : '';
       const rect = candidate.getBoundingClientRect();
       const isBadTarget =
         candidate.closest('#home') ||
         candidate.closest('header') ||
-        /col-span-/.test(cls) ||
-        Boolean(candidate.querySelector('canvas, input, select, textarea, form, table')) ||
+        Boolean(candidate.querySelector('canvas')) ||
         rect.width < 90 ||
         rect.height < 65 ||
-        rect.width > 680 ||
-        rect.height > 660;
+        rect.width > 1180 ||
+        rect.height > 920;
 
       if (isBadTarget) {
         if (activeTiltedEl && activeTiltedEl !== candidate) {
@@ -208,13 +225,17 @@ export function initLuxuryMotionEngine(): () => void {
       const px = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
       const py = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
 
-      // Clear, tactile 3D tilt (±12 degrees) + scale lift
-      const rotY = ((px - 0.5) * 24).toFixed(2);
-      const rotX = ((0.5 - py) * 24).toFixed(2);
+      // Use crisp ±11deg on compact cards, refined ±6deg on large forms/builders/testimonials so inputs stay easy to use
+      const isLargePanel = rect.width > 520 || candidate.tagName === 'FORM' || Boolean(candidate.querySelector('input, select, textarea'));
+      const maxAngle = isLargePanel ? 12 : 22;
+      const scaleVal = isLargePanel ? 1.012 : 1.028;
+
+      const rotY = ((px - 0.5) * maxAngle).toFixed(2);
+      const rotX = ((0.5 - py) * maxAngle).toFixed(2);
 
       candidate.style.setProperty('--msf-mx', `${Math.round(px * 100)}%`);
       candidate.style.setProperty('--msf-my', `${Math.round(py * 100)}%`);
-      candidate.style.transform = `perspective(850px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -8px, 16px) scale3d(1.03, 1.03, 1.03)`;
+      candidate.style.transform = `perspective(950px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -6px, 14px) scale3d(${scaleVal}, ${scaleVal}, ${scaleVal})`;
     };
 
     const handlePointerLeaveWindow = () => {
