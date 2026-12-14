@@ -22,14 +22,14 @@ export const LuxuryMotionChrome: React.FC = () => {
   const [exitingPreloader, setExitingPreloader] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
 
-  // Branded Preloader lifecycle
+  // Fast non-blocking preloader lifecycle (< 0.6s total)
   useEffect(() => {
     if (!showPreloader) return;
     try {
       sessionStorage.setItem('msf_intro_shown', '1');
     } catch {}
-    const t1 = window.setTimeout(() => setExitingPreloader(true), 1050);
-    const t2 = window.setTimeout(() => setShowPreloader(false), 1680);
+    const t1 = window.setTimeout(() => setExitingPreloader(true), 360);
+    const t2 = window.setTimeout(() => setShowPreloader(false), 760);
     return () => {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -57,7 +57,7 @@ export const LuxuryMotionChrome: React.FC = () => {
     let h = (canvas.height = window.innerHeight);
     const mouse = { x: -9999, y: -9999 };
 
-    const count = Math.min(48, Math.max(20, Math.floor((w * h) / 36000)));
+    const count = Math.min(22, Math.max(12, Math.floor((w * h) / 65000)));
     const particles = Array.from({ length: count }, () => ({
       x: Math.random() * w,
       y: Math.random() * h,
@@ -130,10 +130,7 @@ export const LuxuryMotionChrome: React.FC = () => {
         ctx.beginPath();
         ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(245, 197, 66, ${p.alpha})`;
-        ctx.shadowColor = 'rgba(245, 197, 66, 0.75)';
-        ctx.shadowBlur = 8;
         ctx.fill();
-        ctx.shadowBlur = 0;
       }
 
       animId = requestAnimationFrame(draw);

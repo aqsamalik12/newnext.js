@@ -130,23 +130,21 @@
   100% { transform: scaleX(1); }
 }
 
-/* 4. CINEMATIC ROUTE PAGE TRANSITION */
+/* 4. ULTRA-FAST ROUTE PAGE TRANSITION (NO BLUR LAG) */
 .msf-page-transition {
   position: relative;
   z-index: 2;
-  animation: msfPageEnter 620ms var(--msf-ease-cinematic) both;
+  animation: msfPageEnter 320ms var(--msf-ease-cinematic) both;
 }
 
 @keyframes msfPageEnter {
   0% {
-    opacity: 0;
-    transform: translate3d(0, 26px, 0) scale(0.985);
-    filter: blur(4px);
+    opacity: 0.4;
+    transform: translate3d(0, 12px, 0);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
-    filter: blur(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
@@ -239,49 +237,49 @@ header nav a:hover::after {
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
-/* 7. UNMISTAKABLE 3D SCROLL & STAGGERED ELEMENT REVEALS */
-.msf-anim-up {
-  opacity: 0;
-  transform: perspective(1000px) translate3d(0, 44px, -20px) rotateX(6deg) scale(0.95);
-  transition:
-    opacity 780ms var(--msf-ease-cinematic),
-    transform 820ms var(--msf-ease-cinematic);
-  transition-delay: var(--msf-delay, 0ms);
-}
-
-.msf-anim-left {
-  opacity: 0;
-  transform: perspective(1000px) translate3d(-44px, 14px, 0) rotateY(8deg) scale(0.96);
-  transition:
-    opacity 780ms var(--msf-ease-cinematic),
-    transform 820ms var(--msf-ease-cinematic);
-  transition-delay: var(--msf-delay, 0ms);
-}
-
-.msf-anim-right {
-  opacity: 0;
-  transform: perspective(1000px) translate3d(44px, 14px, 0) rotateY(-8deg) scale(0.96);
-  transition:
-    opacity 780ms var(--msf-ease-cinematic),
-    transform 820ms var(--msf-ease-cinematic);
-  transition-delay: var(--msf-delay, 0ms);
-}
-
+/* 7. ZERO-HIDDEN-ELEMENT 3D ENTRANCE ANIMATIONS (NEVER STUCK AT OPACITY 0!) */
+.msf-anim-up,
+.msf-anim-left,
+.msf-anim-right,
 .msf-anim-zoom {
-  opacity: 0;
-  transform: scale(0.88) translate3d(0, 22px, 0);
-  transition:
-    opacity 720ms var(--msf-ease-cinematic),
-    transform 760ms var(--msf-ease-spring);
-  transition-delay: var(--msf-delay, 0ms);
+  opacity: 1;
+  will-change: transform;
 }
 
-.msf-anim-up.msf-visible,
-.msf-anim-left.msf-visible,
-.msf-anim-right.msf-visible,
+.msf-anim-up.msf-visible {
+  animation: msfRevealUp 520ms var(--msf-ease-cinematic) var(--msf-delay, 0ms) both;
+}
+
+.msf-anim-left.msf-visible {
+  animation: msfRevealLeft 520ms var(--msf-ease-cinematic) var(--msf-delay, 0ms) both;
+}
+
+.msf-anim-right.msf-visible {
+  animation: msfRevealRight 520ms var(--msf-ease-cinematic) var(--msf-delay, 0ms) both;
+}
+
 .msf-anim-zoom.msf-visible {
-  opacity: 1;
-  transform: perspective(1000px) translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg) scale(1);
+  animation: msfRevealZoom 480ms var(--msf-ease-spring) var(--msf-delay, 0ms) both;
+}
+
+@keyframes msfRevealUp {
+  0% { opacity: 0.25; transform: translate3d(0, 26px, 0) scale(0.97); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes msfRevealLeft {
+  0% { opacity: 0.25; transform: translate3d(-26px, 0, 0) scale(0.98); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes msfRevealRight {
+  0% { opacity: 0.25; transform: translate3d(26px, 0, 0) scale(0.98); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes msfRevealZoom {
+  0% { opacity: 0.25; transform: scale(0.94) translate3d(0, 14px, 0); }
+  100% { opacity: 1; transform: scale(1) translate3d(0, 0, 0); }
 }
 
 /* 8. PRONOUNCED 3D PERSPECTIVE TILT + GOLD SPOTLIGHT + METALLIC SWEEP ON ALL CARDS */

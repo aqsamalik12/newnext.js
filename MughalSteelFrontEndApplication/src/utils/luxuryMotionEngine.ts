@@ -1,7 +1,8 @@
 /**
- * Mughal Steel World-Class 2D & 3D Cinematic Motion Engine
- * Automatically animates EVERY section, grid card, image block, heading, and footer
- * across the entire site with staggered 3D entrances + live pointer-driven 3D card tilt.
+ * Mughal Steel Ultra-Fast 60fps 2D & 3D Motion Engine
+ * - ZERO opacity:0 traps: every element is ALWAYS visible on reload & scroll.
+ * - Debounced MutationObserver (zero typing/scroll jank).
+ * - Never interferes with inputs, calculators, forms, tables, or 3D canvases.
  */
 
 export function initLuxuryMotionEngine(): () => void {
@@ -14,7 +15,7 @@ export function initLuxuryMotionEngine(): () => void {
 
   const cleanups: Array<() => void> = [];
 
-  // 1. Scroll Progress Gold Laser Bar
+  // 1. Scroll Progress Gold Laser Bar (GPU scaleX via rAF)
   const progressBar = document.getElementById('msf-scroll-progress-bar');
   let rafScroll = 0;
   const updateScrollProgress = () => {
@@ -39,9 +40,10 @@ export function initLuxuryMotionEngine(): () => void {
     return () => cleanups.forEach((fn) => fn());
   }
 
-  // 2. Universal Scroll & Staggered 3D Entrance Observer
-  const ANIM_VARIANTS = ['msf-anim-up', 'msf-anim-left', 'msf-anim-right', 'msf-anim-zoom'];
+  // 2. Ultra-Fast Scroll Reveal & Living Card Motion (Zero Opacity:0 Traps!)
+  const ANIM_VARIANTS = ['msf-anim-up', 'msf-anim-zoom', 'msf-anim-left', 'msf-anim-right'];
   let revealObserver: IntersectionObserver | null = null;
+  let debounceTimer = 0;
 
   if ('IntersectionObserver' in window) {
     revealObserver = new IntersectionObserver(
@@ -53,11 +55,11 @@ export function initLuxuryMotionEngine(): () => void {
           }
         });
       },
-      { threshold: 0.04, rootMargin: '0px 0px -20px 0px' }
+      { threshold: 0.01, rootMargin: '80px 0px 80px 0px' }
     );
 
     const bindAllElements = () => {
-      // Animate every section, footer, article, and every card inside any Tailwind grid!
+      // Only target genuine sections, cards, and footers (NEVER form/calculator input cells!)
       const targets = document.querySelectorAll<HTMLElement>(
         'main section:not(#home), footer, article, .card-interactive, .card-hover, main .grid > div, main .grid > a, main .grid > button'
       );
@@ -65,14 +67,17 @@ export function initLuxuryMotionEngine(): () => void {
       let cascadeIndex = 0;
       targets.forEach((el) => {
         if (el.dataset.msfAnimBound === '1') return;
-        // Skip elements inside hero, 3D canvas, forms, inputs, or large layout columns
         const cls = typeof el.className === 'string' ? el.className : '';
         const isLayoutColumn = /col-span-/.test(cls);
+        const hasFormField = Boolean(el.querySelector('input, select, textarea, form, table, canvas'));
+
+        // Never animate form inputs, calculator rows, 3D canvas containers, or layout columns
         if (
           el.closest('#home') ||
-          el.querySelector('canvas') ||
-          el.offsetHeight < 36 ||
-          isLayoutColumn
+          el.closest('form') ||
+          isLayoutColumn ||
+          hasFormField ||
+          el.offsetHeight < 50
         ) {
           el.dataset.msfAnimBound = '1';
           return;
@@ -81,45 +86,37 @@ export function initLuxuryMotionEngine(): () => void {
 
         const isGridCard = Boolean(el.parentElement?.className?.includes('grid'));
         const variant = isGridCard
-          ? ANIM_VARIANTS[cascadeIndex % 2 === 0 ? 0 : 3]
+          ? ANIM_VARIANTS[cascadeIndex % 2]
           : ANIM_VARIANTS[cascadeIndex % ANIM_VARIANTS.length];
 
         el.classList.add(variant);
-        const delayMs = (cascadeIndex % 6) * 65;
-        el.style.setProperty('--msf-delay', `${delayMs}ms`);
+        el.style.setProperty('--msf-delay', `${(cascadeIndex % 5) * 45}ms`);
         cascadeIndex += 1;
 
-        // Only attach 3D tilt + living float wave to compact interactive cards (never to forms, inputs, tables, or big panels!)
-        const hasInteractiveControls = Boolean(el.querySelector('input, select, textarea, form, table, canvas'));
+        // Attach living wave float + 3D tilt ONLY to compact showcase cards
         if (
           isGridCard &&
-          !hasInteractiveControls &&
           el.offsetHeight >= 110 &&
           el.offsetHeight <= 560 &&
           el.offsetWidth >= 150 &&
           el.offsetWidth <= 520
         ) {
           el.classList.add('msf-card-3d', 'msf-living-card');
-          el.style.setProperty('--msf-float-dur', `${(5.0 + (cascadeIndex % 4) * 0.65).toFixed(2)}s`);
-          el.style.setProperty('--msf-float-delay', `${((cascadeIndex % 5) * 0.55).toFixed(2)}s`);
+          el.style.setProperty('--msf-float-dur', `${(5.0 + (cascadeIndex % 4) * 0.6).toFixed(2)}s`);
+          el.style.setProperty('--msf-float-delay', `${((cascadeIndex % 5) * 0.5).toFixed(2)}s`);
         }
 
-        // Above-the-fold elements trigger smoothly on next frame so the user SEES them cascade in!
         const rect = el.getBoundingClientRect();
-        if (rect.top < window.innerHeight * 0.95) {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              el.classList.add('msf-visible');
-            });
-          });
+        if (rect.top < window.innerHeight + 80) {
+          el.classList.add('msf-visible');
         } else {
           revealObserver?.observe(el);
         }
       });
 
-      // Animate badges and feature icons with continuous living float/sway
+      // Gentle living sway on badges & feature icon boxes
       const badges = document.querySelectorAll<HTMLElement>(
-        'main [class*="rounded-full"][class*="border-brand-gold"], main [class*="bg-brand-gold/15"][class*="rounded"]'
+        'main [class*="rounded-full"][class*="border-brand-gold"]'
       );
       badges.forEach((b, i) => {
         if (b.dataset.msfBadgeBound === '1' || b.closest('canvas')) return;
@@ -139,39 +136,41 @@ export function initLuxuryMotionEngine(): () => void {
       });
     };
 
+    const scheduleBind = () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      debounceTimer = window.setTimeout(bindAllElements, 160);
+    };
+
     requestAnimationFrame(bindAllElements);
-    const mutObs = new MutationObserver(() => bindAllElements());
+    const mutObs = new MutationObserver(scheduleBind);
     mutObs.observe(document.body, { childList: true, subtree: true });
 
     cleanups.push(() => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
       revealObserver?.disconnect();
       mutObs.disconnect();
     });
   }
 
-  // 3. Pronounced Desktop 3D Perspective Card Tilt + Dynamic Gold Specular Spotlight
+  // 3. Lightweight Desktop 3D Perspective Card Tilt + Gold Spotlight
   if (isFinePointer) {
     const tiltSelector = '.msf-card-3d, .card-interactive, .card-hover';
 
     const handlePointerMove = (e: PointerEvent) => {
       const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(tiltSelector);
-      if (!target || target.querySelector('canvas')) return;
+      if (!target || target.querySelector('canvas, input, select, textarea')) return;
 
       const rect = target.getBoundingClientRect();
       if (rect.width < 80 || rect.height < 80) return;
 
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      const px = x / rect.width;
-      const py = y / rect.height;
-
-      // Noticeable, silky luxury 3D tilt (±8.5 degrees) + elevation
-      const rotY = ((px - 0.5) * 17).toFixed(2);
-      const rotX = ((0.5 - py) * 17).toFixed(2);
+      const px = (e.clientX - rect.left) / rect.width;
+      const py = (e.clientY - rect.top) / rect.height;
+      const rotY = ((px - 0.5) * 14).toFixed(2);
+      const rotX = ((0.5 - py) * 14).toFixed(2);
 
       target.style.setProperty('--msf-mx', `${Math.round(px * 100)}%`);
       target.style.setProperty('--msf-my', `${Math.round(py * 100)}%`);
-      target.style.transform = `perspective(950px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -8px, 14px) scale(1.015)`;
+      target.style.transform = `perspective(950px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -6px, 10px) scale(1.012)`;
     };
 
     const handlePointerOut = (e: PointerEvent) => {
