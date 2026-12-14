@@ -287,9 +287,15 @@ header nav a:hover::after {
   position: relative;
   transform-style: preserve-3d;
   transition:
-    transform 240ms var(--msf-ease-smooth),
+    transform 420ms var(--msf-ease-cinematic),
     box-shadow 360ms var(--msf-ease-cinematic),
     border-color 280ms var(--msf-ease-smooth);
+}
+
+.msf-card-3d[data-msf-tilting="1"] {
+  animation: none !important;
+  transition: transform 80ms ease-out, box-shadow 220ms ease-out, border-color 220ms ease-out;
+  z-index: 20;
 }
 
 .msf-card-3d::before {
@@ -404,8 +410,9 @@ a:hover svg:last-child {
   animation: msfCardFloatWave var(--msf-float-dur, 5.6s) ease-in-out var(--msf-float-delay, 0s) infinite;
 }
 
-.msf-living-card:hover {
-  animation-play-state: paused;
+.msf-living-card:hover,
+.msf-living-card[data-msf-tilting="1"] {
+  animation: none !important;
 }
 
 .msf-living-card::after {

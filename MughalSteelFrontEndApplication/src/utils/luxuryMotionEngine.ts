@@ -152,41 +152,85 @@ export function initLuxuryMotionEngine(): () => void {
     });
   }
 
-  // 3. Lightweight Desktop 3D Perspective Card Tilt + Gold Spotlight
+  // 3. Universal Pronounced 3D Perspective Card Tilt + Gold Spotlight (Works on EVERY card!)
   if (isFinePointer) {
-    const tiltSelector = '.msf-card-3d, .card-interactive, .card-hover';
+    const tiltSelector =
+      '.msf-card-3d, .card-interactive, .card-hover, article, main .grid > div, main .grid > a, main .grid > button';
 
-    const handlePointerMove = (e: PointerEvent) => {
-      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(tiltSelector);
-      if (!target || target.querySelector('canvas, input, select, textarea')) return;
+    let activeTiltedEl: HTMLElement | null = null;
 
-      const rect = target.getBoundingClientRect();
-      if (rect.width < 80 || rect.height < 80) return;
-
-      const px = (e.clientX - rect.left) / rect.width;
-      const py = (e.clientY - rect.top) / rect.height;
-      const rotY = ((px - 0.5) * 14).toFixed(2);
-      const rotX = ((0.5 - py) * 14).toFixed(2);
-
-      target.style.setProperty('--msf-mx', `${Math.round(px * 100)}%`);
-      target.style.setProperty('--msf-my', `${Math.round(py * 100)}%`);
-      target.style.transform = `perspective(950px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -6px, 10px) scale(1.012)`;
+    const resetTilt = (el: HTMLElement | null) => {
+      if (!el) return;
+      el.removeAttribute('data-msf-tilting');
+      el.style.transform = '';
     };
 
-    const handlePointerOut = (e: PointerEvent) => {
-      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(tiltSelector);
-      if (!target) return;
-      const related = e.relatedTarget as Node | null;
-      if (related && target.contains(related)) return;
-      target.style.transform = '';
+    const handlePointerMove = (e: PointerEvent) => {
+      const candidate = (e.target as HTMLElement | null)?.closest<HTMLElement>(tiltSelector);
+
+      if (!candidate) {
+        if (activeTiltedEl) {
+          resetTilt(activeTiltedEl);
+          activeTiltedEl = null;
+        }
+        return;
+      }
+
+      // Skip huge layout wrappers, forms, inputs, tables, or WebGL canvases
+      const cls = typeof candidate.className === 'string' ? candidate.className : '';
+      const rect = candidate.getBoundingClientRect();
+      const isBadTarget =
+        candidate.closest('#home') ||
+        candidate.closest('header') ||
+        /col-span-/.test(cls) ||
+        Boolean(candidate.querySelector('canvas, input, select, textarea, form, table')) ||
+        rect.width < 90 ||
+        rect.height < 65 ||
+        rect.width > 680 ||
+        rect.height > 660;
+
+      if (isBadTarget) {
+        if (activeTiltedEl && activeTiltedEl !== candidate) {
+          resetTilt(activeTiltedEl);
+          activeTiltedEl = null;
+        }
+        return;
+      }
+
+      if (activeTiltedEl && activeTiltedEl !== candidate) {
+        resetTilt(activeTiltedEl);
+      }
+      activeTiltedEl = candidate;
+
+      candidate.classList.add('msf-card-3d');
+      candidate.setAttribute('data-msf-tilting', '1');
+
+      const px = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      const py = Math.min(1, Math.max(0, (e.clientY - rect.top) / rect.height));
+
+      // Clear, tactile 3D tilt (±12 degrees) + scale lift
+      const rotY = ((px - 0.5) * 24).toFixed(2);
+      const rotX = ((0.5 - py) * 24).toFixed(2);
+
+      candidate.style.setProperty('--msf-mx', `${Math.round(px * 100)}%`);
+      candidate.style.setProperty('--msf-my', `${Math.round(py * 100)}%`);
+      candidate.style.transform = `perspective(850px) rotateX(${rotX}deg) rotateY(${rotY}deg) translate3d(0, -8px, 16px) scale3d(1.03, 1.03, 1.03)`;
+    };
+
+    const handlePointerLeaveWindow = () => {
+      resetTilt(activeTiltedEl);
+      activeTiltedEl = null;
     };
 
     document.addEventListener('pointermove', handlePointerMove, { passive: true });
-    document.addEventListener('pointerout', handlePointerOut, { passive: true });
+    window.addEventListener('blur', handlePointerLeaveWindow);
+    document.addEventListener('mouseleave', handlePointerLeaveWindow);
 
     cleanups.push(() => {
+      resetTilt(activeTiltedEl);
       document.removeEventListener('pointermove', handlePointerMove);
-      document.removeEventListener('pointerout', handlePointerOut);
+      window.removeEventListener('blur', handlePointerLeaveWindow);
+      document.removeEventListener('mouseleave', handlePointerLeaveWindow);
     });
   }
 
