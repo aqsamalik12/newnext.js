@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 import { getGoogleMapsEmbedUrl, getGoogleMapsDirectionsUrl } from '../utils/mapsHelper';
+import { AdminPricingCmsPanel } from '../components/admin/AdminPricingCmsPanel';
 
 export const AdminPage: React.FC = () => {
   const navigate = useNavigate();
@@ -55,7 +56,7 @@ export const AdminPage: React.FC = () => {
   // Tab State (including Services, Projects, What's Your Project, Team, Gallery, and Categories)
   const [activeTab, setActiveTab] = useState<
     'dashboard' | 'products' | 'categories' | 'quotes' | 'orders' | 
-    'designs' | 'customers' | 'services' | 'projects' | 'showcase' | 'team' | 'gallery' | 'testimonials' | 'messages' | 'settings' | 'logs'
+    'designs' | 'pricing_cms' | 'customers' | 'services' | 'projects' | 'showcase' | 'team' | 'gallery' | 'testimonials' | 'messages' | 'settings' | 'logs'
   >('dashboard');
 
   // Fetch live quotes, orders, and messages on demand
@@ -1389,6 +1390,22 @@ export const AdminPage: React.FC = () => {
               </span>
             </button>
 
+            {/* 6b. Master Pricing, Materials & CMS */}
+            <button
+              onClick={() => setActiveTab('pricing_cms')}
+              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                activeTab === 'pricing_cms' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <DollarSign className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>Pricing, Materials &amp; CMS</span>
+              </div>
+              <span className="text-[10px] bg-brand-gold/20 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
+                LIVE
+              </span>
+            </button>
+
             {/* 7. Customers */}
             <button 
               onClick={() => setActiveTab('customers')}
@@ -1577,6 +1594,7 @@ export const AdminPage: React.FC = () => {
               {activeTab === 'quotes' && 'Quote Requests'}
               {activeTab === 'orders' && 'Recent Orders'}
               {activeTab === 'designs' && 'Customer Designs / Customization Requests'}
+              {activeTab === 'pricing_cms' && 'Master Pricing, Materials, Items & Website CMS'}
               {activeTab === 'customers' && 'Customers'}
               {activeTab === 'services' && 'Services Management'}
               {activeTab === 'projects' && 'Projects / Portfolio'}
@@ -2383,6 +2401,9 @@ export const AdminPage: React.FC = () => {
 
           </div>
         )}
+
+        {/* TAB 6B: MASTER PRICING, MATERIALS, ITEMS & LIVE CMS */}
+        {activeTab === 'pricing_cms' && <AdminPricingCmsPanel />}
 
         {/* ------------------------------------------------------------- */}
         {/* TAB 7: CUSTOMERS DATABASE */}

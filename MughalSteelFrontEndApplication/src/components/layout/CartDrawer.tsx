@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../../context/CartContext';
+import { useData } from '../../context/DataContext';
 import { 
   X, Trash2, Plus, Minus, MessageCircle, ArrowRight, 
   ShoppingBag, ShieldCheck, Calculator, Sparkles 
@@ -13,6 +14,7 @@ export const CartDrawer: React.FC = () => {
     updateQuantity, updateItemDimensions, cartTotal, 
     sendCartToWhatsApp 
   } = useCart();
+  const { pricingConfig } = useData();
 
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
@@ -272,7 +274,7 @@ export const CartDrawer: React.FC = () => {
                     Estimated Complete Cart Total
                   </span>
                   <span className="text-[10px] text-slate-500">
-                    *Final price confirmed after site measurement
+                    {pricingConfig.siteTexts.cartDisclaimer}
                   </span>
                 </div>
                 <div className="text-right">

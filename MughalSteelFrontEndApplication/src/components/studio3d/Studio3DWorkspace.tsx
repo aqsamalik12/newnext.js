@@ -25,7 +25,10 @@ interface Studio3DWorkspaceProps {
 }
 
 export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialProduct }) => {
-  const { products, addStudio3DDesign, getWhatsAppUrl } = useData();
+  const { products, pricingConfig, addStudio3DDesign, getWhatsAppUrl } = useData();
+  const studioMaterialsList = pricingConfig.studioMaterials;
+  const studioGaugesList = pricingConfig.studioGauges;
+  const studioCoatingsList = pricingConfig.studioCoatings;
   const { addStudio3DDesignToCart, setCartOpen } = useCart();
   const { user } = useAuth();
   const { formatPrice } = useCurrency();
@@ -252,9 +255,9 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
               <div className="space-y-1.5 pt-2 border-t border-slate-800">
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">2. Select Material &amp; Finish</span>
                 <div className="flex flex-wrap gap-2">
-                  {STUDIO_MATERIALS.map((mat) => (
+                  {studioMaterialsList.map((mat) => (
                     <button key={mat.id} type="button" onClick={() => { setActiveMaterial(mat.name); if (selectedLineId) updateSelectedLine({ material: mat.name }); }} className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 border transition-all ${activeMaterial === mat.name ? 'bg-[#F5C542]/15 border-[#F5C542] text-[#F5C542]' : 'bg-[#121D33] border-slate-700/80 text-slate-300'}`}>
-                      <span className="w-2.5 h-2.5 rounded-full border border-white/30" style={{ backgroundColor: mat.swatchBg }} /><span>{mat.name}</span>
+                      <span className="w-2.5 h-2.5 rounded-full border border-white/30" style={{ backgroundColor: mat.color }} /><span>{mat.name}</span>
                     </button>
                   ))}
                 </div>
@@ -277,13 +280,13 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
                 <div className="md:col-span-2">
                   <label className="block text-[10px] font-mono uppercase text-slate-400 mb-1">Steel Gauge</label>
                   <select value={activeGauge} onChange={(e) => { setActiveGauge(e.target.value); if (selectedLineId) updateSelectedLine({ gauge: e.target.value }); }} className="w-full px-2 py-2 rounded-lg bg-[#070D19] border border-slate-700 text-xs text-white">
-                    {STUDIO_GAUGES.map((g) => <option key={g.shortLabel} value={g.shortLabel}>{g.shortLabel}</option>)}
+                    {studioGaugesList.map((g) => <option key={g.id} value={g.shortLabel}>{g.shortLabel}</option>)}
                   </select>
                 </div>
                 <div className="md:col-span-3">
                   <label className="block text-[10px] font-mono uppercase text-slate-400 mb-1">Protective Coating</label>
                   <select value={activeCoating} onChange={(e) => { setActiveCoating(e.target.value); if (selectedLineId) updateSelectedLine({ coating: e.target.value }); }} className="w-full px-2 py-2 rounded-lg bg-[#070D19] border border-slate-700 text-xs text-white">
-                    {STUDIO_COATINGS.map((c) => <option key={c} value={c}>{c}</option>)}
+                    {studioCoatingsList.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </div>
               </div>

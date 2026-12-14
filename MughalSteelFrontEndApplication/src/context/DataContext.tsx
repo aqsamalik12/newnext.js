@@ -3,8 +3,10 @@ import type {
   Product, Quote, Order, CustomDesign, Review,
   Discount, ContactMessage, ActivityLog, Testimonial, WebsiteSettings, BlogPost,
   ServiceItem, ProjectShowcase, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem,
-  Studio3DDesign
+  Studio3DDesign, AdminPricingAndCmsConfig
 } from '../types';
+import { FABRICATION_ITEM_CARDS, MATERIAL_SPEC_TIERS } from '../utils/bilingualCatalog';
+import { STUDIO_COATINGS, STUDIO_GAUGES, STUDIO_MATERIALS } from '../utils/studio3DEngine';
 import { SEED_PRODUCTS, SEED_TESTIMONIALS, SEED_BLOGS, SEED_SERVICES, SEED_PROJECTS, SEED_TEAM_MEMBERS, SEED_PROJECT_SHOWCASES, SEED_WHAT_IS_YOUR_PROJECT, PROJECT_CATEGORIES_DATA, type CategoryInfo } from '../data/seedData';
 import { apiRequest } from '../utils/api';
 import { dbService, type DbStats } from '../services/indexedDb';
@@ -42,6 +44,9 @@ interface DataContextType {
   addStudio3DDesign: (design: Omit<Studio3DDesign, 'id' | 'designCode' | 'createdAt' | 'updatedAt'> & { id?: string; designCode?: string }) => Promise<Studio3DDesign>;
   updateStudio3DDesign: (design: Studio3DDesign) => Promise<void>;
   deleteStudio3DDesign: (id: string) => Promise<void>;
+  pricingConfig: AdminPricingAndCmsConfig;
+  updatePricingConfig: (config: AdminPricingAndCmsConfig) => Promise<void>;
+  resetPricingConfig: () => Promise<void>;
   reviews: Review[];
   settings: WebsiteSettings;
   updateSettings: (settings: WebsiteSettings) => Promise<void>;
@@ -147,6 +152,44 @@ const DEFAULT_SETTINGS: WebsiteSettings = {
   formspreeEndpoint: import.meta.env.VITE_FORMSPREE_ENDPOINT || 'https://formspree.io/f/mppzrorn'
 };
 
+const DEFAULT_PRICING_CONFIG: AdminPricingAndCmsConfig = {
+  motorAutomationPercent: 45,
+  antiClimbSpikesPerSqFt: 250,
+  materialSpecTiers: MATERIAL_SPEC_TIERS.map((t) => ({ ...t })),
+  fabricationItems: FABRICATION_ITEM_CARDS.map((f) => ({
+    id: f.id,
+    title: f.title,
+    urdu: f.urdu,
+    description: f.description,
+    shopItemQuery: f.shopItemQuery,
+  })),
+  studioMaterials: STUDIO_MATERIALS.map((m) => ({
+    id: m.id,
+    name: m.name,
+    color: m.color,
+    multiplier: m.multiplier,
+    isGlass: m.isGlass,
+  })),
+  studioGauges: STUDIO_GAUGES.map((g, idx) => ({
+    id: `gauge-${idx}`,
+    label: g.label,
+    shortLabel: g.shortLabel,
+    multiplier: g.multiplier,
+  })),
+  studioCoatings: [...STUDIO_COATINGS],
+  siteTexts: {
+    projectStepBadge: 'STEP 01 — PROJECT ARCHITECTURE SELECTION',
+    projectHeadingEn: 'WHAT IS YOUR PROJECT?',
+    projectHeadingUr: 'آپ کا پروجیکٹ کس قسم کا ہے؟',
+    fabricationHeadingEn: 'SELECT FABRICATION ITEM',
+    fabricationHeadingUr: 'آئٹم منتخب کریں',
+    studioHeadingEn: 'MUGHAL STEEL — LIVE 360° BUILDING SCANNER & 3D FABRICATION STUDIO',
+    studioHeadingUr: 'اپنے گھر پر ڈیزائن دیکھیں',
+    sideFrameSpec: 'Side Depth: 3.5-inch Heavy Gauge Structural Frame',
+    cartDisclaimer: '*Final price confirmed after site measurement',
+  },
+};
+
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -157,6 +200,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [studio3DDesigns, setStudio3DDesigns] = useState<Studio3DDesign[]>(() =>
     readLocalCollection<Studio3DDesign>('studio_3d_designs', [])
   );
+  const [pricingConfig, setPricingConfig] = useState<AdminPricingAndCmsConfig>(() => {
+    try {
+      const saved = readLocalObject<Partial<AdminPricingAndCmsConfig> | null>('pricing_cms_config', null);
+      if (saved) {
+        return {
+          ...DEFAULT_PRICING_CONFIG,
+          ...saved,
+          siteTexts: {
+            ...DEFAULT_PRICING_CONFIG.siteTexts,
+            ...(saved.siteTexts || {}),
+          },
+        };
+      }
+    } catch {}
+    return DEFAULT_PRICING_CONFIG;
+  });
   const [reviews, setReviews] = useState<Review[]>([]);
   const [settings, setSettings] = useState<WebsiteSettings>(() => {
     try {
@@ -1208,6 +1267,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
   };
 
+  const updatePricingConfig = async (config: AdminPricingAndCmsConfig): Promise<void> => {
+    setPricingConfig(config);
+    saveLocalObject('pricing_cms_config', config);
+  };
+
+  const resetPricingConfig = async (): Promise<void> => {
+    setPricingConfig(DEFAULT_PRICING_CONFIG);
+    saveLocalObject('pricing_cms_config', DEFAULT_PRICING_CONFIG);
+  };
+
   const addReview = async (review: Omit<Review, 'id' | 'date'>) => {
     const newRev: Review = {
       ...review,
@@ -1703,6 +1772,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       addStudio3DDesign,
       updateStudio3DDesign,
       deleteStudio3DDesign,
+      pricingConfig,
+      updatePricingConfig,
+      resetPricingConfig,
       reviews,
       settings,
       updateSettings,

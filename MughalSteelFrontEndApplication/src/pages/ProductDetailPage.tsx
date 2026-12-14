@@ -19,7 +19,7 @@ export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { products, getWhatsAppUrl } = useData();
+  const { products, pricingConfig, getWhatsAppUrl } = useData();
   const { formatPrice } = useCurrency();
   const { wishlist, addToWishlist, removeFromWishlist } = useWishlist();
   const { addToCart, setCartOpen } = useCart();
@@ -154,7 +154,8 @@ export const ProductDetailPage: React.FC = () => {
   const rate = product.pricePerSqFt || 2500;
   const totalArea = parseFloat((area * validatedQty).toFixed(2));
   const baseEstimatedTotal = Math.round(totalArea * rate);
-  const motorAutomationSurcharge = automaticSystem ? Math.round(baseEstimatedTotal * 0.45) : 0;
+  const motorAutomationPct = pricingConfig.motorAutomationPercent;
+  const motorAutomationSurcharge = automaticSystem ? Math.round(baseEstimatedTotal * (motorAutomationPct / 100)) : 0;
   const estimatedTotal = baseEstimatedTotal + motorAutomationSurcharge;
 
   const isSaved = wishlist.some(p => p.id === product.id);
@@ -652,7 +653,7 @@ export const ProductDetailPage: React.FC = () => {
                 )}
                 {automaticSystem && (
                   <div className="flex justify-between text-amber-400">
-                    <span>Motor Automation (+45%):</span>
+                    <span>Motor Automation (+{motorAutomationPct}%):</span>
                     <span className="font-bold">+{formatPrice(motorAutomationSurcharge, true)}</span>
                   </div>
                 )}
@@ -684,7 +685,7 @@ export const ProductDetailPage: React.FC = () => {
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={automaticSystem} onChange={(e) => setAutomaticSystem(e.target.checked)} className="rounded text-brand-gold" />
-                    <span className="text-brand-gold font-semibold">Motor Automation (+45%)</span>
+                    <span className="text-brand-gold font-semibold">Motor Automation (+{motorAutomationPct}%)</span>
                   </label>
                 </div>
 

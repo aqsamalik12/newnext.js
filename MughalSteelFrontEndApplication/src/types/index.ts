@@ -610,3 +610,58 @@ export interface Studio3DDesign {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface AdminMaterialTier {
+  id: string;
+  title: string;
+  urdu: string;
+  gauge: string;
+  finishing: string;
+  referenceRatePerSqFt: number;
+  badge: string;
+}
+
+export interface AdminFabricationItem {
+  id: string;
+  title: string;
+  urdu: string;
+  description: string;
+  shopItemQuery: string;
+  image?: string;
+}
+
+export interface AdminStudioMaterial {
+  id: string;
+  name: string;
+  color: string;
+  multiplier: number;
+  isGlass?: boolean;
+}
+
+export interface AdminStudioGauge {
+  id: string;
+  label: string;
+  shortLabel: string;
+  multiplier: number;
+}
+
+export interface AdminPricingAndCmsConfig {
+  motorAutomationPercent: number;
+  antiClimbSpikesPerSqFt: number;
+  materialSpecTiers: AdminMaterialTier[];
+  fabricationItems: AdminFabricationItem[];
+  studioMaterials: AdminStudioMaterial[];
+  studioGauges: AdminStudioGauge[];
+  studioCoatings: string[];
+  siteTexts: {
+    projectStepBadge: string;
+    projectHeadingEn: string;
+    projectHeadingUr: string;
+    fabricationHeadingEn: string;
+    fabricationHeadingUr: string;
+    studioHeadingEn: string;
+    studioHeadingUr: string;
+    sideFrameSpec: string;
+    cartDisclaimer: string;
+  };
+}

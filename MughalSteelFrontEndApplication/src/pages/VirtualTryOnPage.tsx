@@ -14,7 +14,7 @@ import { Studio3DWorkspace } from '../components/studio3d/Studio3DWorkspace';
 
 export const VirtualTryOnPage: React.FC = () => {
   const [searchParams] = useSearchParams();
-  const { products, whatIsYourProject, getWhatsAppUrl } = useData();
+  const { products, whatIsYourProject, pricingConfig, getWhatsAppUrl } = useData();
   const { formatPrice } = useCurrency();
 
   // Initial params
@@ -576,10 +576,10 @@ export const VirtualTryOnPage: React.FC = () => {
               </div>
               <div className="flex flex-wrap items-baseline gap-3">
                 <h1 className="text-xl sm:text-2xl md:text-3xl font-heading font-black uppercase tracking-wider text-stone-100">
-                  MUGHAL STEEL — LIVE 360° BUILDING SCANNER &amp; 3D FABRICATION STUDIO
+                  {pricingConfig.siteTexts.studioHeadingEn}
                 </h1>
                 <span dir="rtl" lang="ur" className="text-lg font-bold text-brand-gold">
-                  اپنے گھر پر ڈیزائن دیکھیں
+                  {pricingConfig.siteTexts.studioHeadingUr}
                 </span>
               </div>
               <p className="text-slate-400 text-xs max-w-2xl leading-relaxed">

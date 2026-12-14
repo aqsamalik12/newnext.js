@@ -31,7 +31,11 @@ export const WhatIsYourProjectPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const { whatIsYourProject, products, settings, getWhatsAppUrl } = useData();
+  const { whatIsYourProject, products, pricingConfig, getWhatsAppUrl } = useData();
+  const activeMaterialTiers = pricingConfig.materialSpecTiers;
+  const activeFabricationItems = pricingConfig.fabricationItems;
+  const motorPct = pricingConfig.motorAutomationPercent;
+  const spikesRate = pricingConfig.antiClimbSpikesPerSqFt;
   const { formatPrice } = useCurrency();
   const { user } = useAuth();
   const { addToCart, setCartOpen } = useCart();
@@ -216,8 +220,8 @@ export const WhatIsYourProjectPage: React.FC = () => {
   // Rate determination (keeps product-specific rate separate from material-tier reference rates)
   const baseProductRate = activeDesign?.pricePerSqFt || matchedProduct?.pricePerSqFt || 2500;
   const activeMaterialTier = useMemo(
-    () => MATERIAL_SPEC_TIERS.find(t => t.id === selectedMaterialTierId) || null,
-    [selectedMaterialTierId]
+    () => activeMaterialTiers.find(t => t.id === selectedMaterialTierId) || null,
+    [selectedMaterialTierId, activeMaterialTiers]
   );
   const ratePerSqFt = activeMaterialTier ? activeMaterialTier.referenceRatePerSqFt : baseProductRate;
 
@@ -241,15 +245,15 @@ export const WhatIsYourProjectPage: React.FC = () => {
 
   const automationSurcharge = useMemo(() => {
     if (!automation || baseFabricationSubtotal <= 0) return 0;
-    return Math.round(baseFabricationSubtotal * 0.45);
-  }, [automation, baseFabricationSubtotal]);
+    return Math.round(baseFabricationSubtotal * (motorPct / 100));
+  }, [automation, baseFabricationSubtotal, motorPct]);
 
   const estimatedTotal = useMemo(() => {
     if (baseFabricationSubtotal <= 0) return 0;
     let total = baseFabricationSubtotal + automationSurcharge;
-    if (antiClimbSpikes) total += Math.round(totalArea * 250);
+    if (antiClimbSpikes) total += Math.round(totalArea * spikesRate);
     return Math.round(total);
-  }, [baseFabricationSubtotal, automationSurcharge, antiClimbSpikes, totalArea]);
+  }, [baseFabricationSubtotal, automationSurcharge, antiClimbSpikes, totalArea, spikesRate]);
 
   // Gallery images array
   const galleryImages = useMemo(() => {
@@ -674,15 +678,15 @@ export const WhatIsYourProjectPage: React.FC = () => {
           <div className="text-center space-y-3 max-w-3xl mx-auto">
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-mono font-bold uppercase tracking-widest rounded-full">
               <Sparkles className="w-3 h-3 text-brand-gold" />
-              <span>STEP 01 — PROJECT ARCHITECTURE SELECTION</span>
+              <span>{pricingConfig.siteTexts.projectStepBadge}</span>
             </div>
             
             <h1 className="text-2xl sm:text-4xl font-heading font-black uppercase text-stone-100 tracking-wide">
-              WHAT IS YOUR PROJECT?
+              {pricingConfig.siteTexts.projectHeadingEn}
             </h1>
 
             <p dir="rtl" lang="ur" className="text-xl sm:text-2xl font-bold text-brand-gold leading-relaxed">
-              آپ کا پروجیکٹ کس قسم کا ہے؟
+              {pricingConfig.siteTexts.projectHeadingUr}
             </p>
             
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-sans">
@@ -784,15 +788,15 @@ export const WhatIsYourProjectPage: React.FC = () => {
                 <span>Direct Item Selection</span>
               </span>
               <h2 className="text-xl sm:text-3xl font-heading font-black uppercase text-stone-100 tracking-wide">
-                SELECT FABRICATION ITEM
+                {pricingConfig.siteTexts.fabricationHeadingEn}
               </h2>
               <p dir="rtl" lang="ur" className="text-lg sm:text-xl font-bold text-brand-gold">
-                آئٹم منتخب کریں
+                {pricingConfig.siteTexts.fabricationHeadingUr}
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {FABRICATION_ITEM_CARDS.map((itemCard) => (
+              {activeFabricationItems.map((itemCard) => (
                 <button
                   key={itemCard.id}
                   type="button"
@@ -1281,7 +1285,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
                 frontImage={galleryImages[0] || activeDesign.image}
                 backImage={galleryImages[1] || activeDesign.image}
                 sideImage={galleryImages[2] || activeDesign.image}
-                frameSpec="Side Depth: 3.5-inch Heavy Gauge Structural Frame"
+                frameSpec={pricingConfig.siteTexts.sideFrameSpec}
                 onFullscreen={(url) => setFullscreenImage(url)}
                 tryAtHomeUrl={`/try-at-home?designId=${encodeURIComponent(activeDesign.id)}&category=${encodeURIComponent(activeCategory.category)}&subcategory=${encodeURIComponent(activeSubcategory.title)}&code=${encodeURIComponent(activeDesign.productCode || 'MSF')}&from=what-is-your-project`}
               />
@@ -1411,7 +1415,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {MATERIAL_SPEC_TIERS.map((tier) => {
+                  {activeMaterialTiers.map((tier) => {
                     const isSelected = selectedMaterialTierId === tier.id;
                     return (
                       <button
@@ -1612,7 +1616,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
                         onChange={(e) => setAutomation(e.target.checked)} 
                         className="rounded text-brand-gold accent-amber-500" 
                       />
-                      <span>Motor Automation (+45%)</span>
+                      <span>Motor Automation (+{motorPct}%)</span>
                     </label>
                   </div>
 
