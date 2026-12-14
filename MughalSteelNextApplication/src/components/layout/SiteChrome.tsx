@@ -10,6 +10,8 @@ import { useTheme } from '@/context/ThemeContext';
 import { useData } from '@/context/DataContext';
 import { scheduleIdlePrefetch } from '@/utils/prefetchRoutes';
 import { initEasySlideInObserver } from '@/utils/easySlideInObserver';
+import { initLuxuryMotionEngine } from '@/utils/luxuryMotionEngine';
+import { LuxuryMotionChrome } from '../common/LuxuryMotionChrome';
 
 const AUTH_PATHS = [
   '/login',
@@ -40,7 +42,11 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     scheduleIdlePrefetch();
     const cleanupObserver = initEasySlideInObserver();
-    return () => cleanupObserver();
+    const cleanupMotion = initLuxuryMotionEngine();
+    return () => {
+      cleanupObserver();
+      cleanupMotion();
+    };
   }, [pathname]);
 
   return (
@@ -59,11 +65,14 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
+      {showNav && <LuxuryMotionChrome />}
       {showNav && <Header />}
       {showNav && <CartDrawer />}
 
       <main className={`flex-grow ${isHomePage ? 'page-is-home-main' : 'page-is-other-main'}`}>
-        {children}
+        <div key={pathname} className="msf-page-transition">
+          {children}
+        </div>
       </main>
 
       {showNav && settings?.showChatbot !== false && <MughalChatbot />}

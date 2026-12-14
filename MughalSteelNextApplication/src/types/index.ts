@@ -61,6 +61,13 @@ export interface Product {
   description: string;
   shortDescription?: string;
   pricePerSqFt: number; // Base rate in PKR (e.g. 2800)
+  pricingMethod?: PricingMethod;
+  unitPrice?: number;
+  runningFtRate?: number;
+  defaultHeightFt?: number;
+  gauge?: string;
+  coating?: string;
+  model3DType?: Fabrication3DModelType;
   price?: number; // legacy alias
   salePrice?: number;
   featured?: boolean;
@@ -139,6 +146,15 @@ export interface CartItem {
     sidelights?: string;
     transom?: string;
   };
+  pricingMethod?: PricingMethod;
+  buildingSide?: BuildingSide;
+  lineLengthFt?: number;
+  coating?: string;
+  designReferenceId?: string;
+  designCode?: string;
+  isCalibrated?: boolean;
+  from3DStudio?: boolean;
+  studioLineId?: string;
 }
 
 export interface Quote {
@@ -540,4 +556,135 @@ export interface WebsiteSettings {
 
   /* ---- Misc ---- */
   showChatbot?: boolean;
+}
+
+export type PricingMethod = 'sqft' | 'running_ft' | 'per_unit';
+export type BuildingSide = 'front' | 'right' | 'rear' | 'left' | 'roof';
+export type Fabrication3DModelType =
+  | 'front_gate'
+  | 'balcony_railing'
+  | 'glass_railing'
+  | 'boundary_grill'
+  | 'window_grill'
+  | 'stair_railing'
+  | 'spiral_staircase'
+  | 'louvers'
+  | 'pergola_shed'
+  | 'steel_door';
+
+export interface Point3D { x: number; y: number; z: number; }
+export interface BuildingScanImages { front?: string; right?: string; rear?: string; left?: string; roof?: string; corners?: string[]; }
+export interface BuildingCalibration {
+  buildingWidthFt: number;
+  buildingDepthFt: number;
+  floorCount: number;
+  floorHeightFt: number;
+  referenceMode: 'known_reference' | 'site_verified' | 'estimated_preview';
+  referenceNote?: string;
+}
+
+export interface Studio3DLine {
+  id: string;
+  start: Point3D;
+  end: Point3D;
+  buildingSide: BuildingSide;
+  surfaceName: string;
+  calibratedLengthFt: number;
+  heightFt: number;
+  areaSqFt: number;
+  pricingMethod: PricingMethod;
+  productId: string;
+  productCode: string;
+  productName: string;
+  productCategory: string;
+  productItem: string;
+  productImage: string;
+  model3DType: Fabrication3DModelType;
+  material: string;
+  materialColor: string;
+  gauge: string;
+  coating: string;
+  quantity: number;
+  unitRate: number;
+  estimatedPrice: number;
+  isCalibrated: boolean;
+}
+
+export interface Studio3DDesign {
+  id: string;
+  designCode: string;
+  title: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerEmail?: string;
+  customerCity?: string;
+  projectCategory: string;
+  calibration: BuildingCalibration;
+  scanImages: BuildingScanImages;
+  lines: Studio3DLine[];
+  totalItems: number;
+  totalLines: number;
+  totalSqFt: number;
+  totalRunningFt: number;
+  estimatedTotalPKR: number;
+  siteInstallation: boolean;
+  notes?: string;
+  status: 'saved' | 'quoted' | 'verified' | 'ordered';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminMaterialTier {
+  id: string;
+  title: string;
+  urdu: string;
+  gauge: string;
+  finishing: string;
+  referenceRatePerSqFt: number;
+  badge: string;
+}
+
+export interface AdminFabricationItem {
+  id: string;
+  title: string;
+  urdu: string;
+  description: string;
+  shopItemQuery: string;
+  image?: string;
+}
+
+export interface AdminStudioMaterial {
+  id: string;
+  name: string;
+  color: string;
+  multiplier: number;
+  isGlass?: boolean;
+}
+
+export interface AdminStudioGauge {
+  id: string;
+  label: string;
+  shortLabel: string;
+  multiplier: number;
+}
+
+export interface AdminPricingAndCmsConfig {
+  motorAutomationPercent: number;
+  antiClimbSpikesPerSqFt: number;
+  materialSpecTiers: AdminMaterialTier[];
+  fabricationItems: AdminFabricationItem[];
+  studioMaterials: AdminStudioMaterial[];
+  studioGauges: AdminStudioGauge[];
+  studioCoatings: string[];
+  siteTexts: {
+    projectStepBadge: string;
+    projectHeadingEn: string;
+    projectHeadingUr: string;
+    fabricationHeadingEn: string;
+    fabricationHeadingUr: string;
+    studioHeadingEn: string;
+    studioHeadingUr: string;
+    sideFrameSpec: string;
+    cartDisclaimer: string;
+  };
 }

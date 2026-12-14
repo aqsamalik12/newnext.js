@@ -1,6 +1,6 @@
 'use client';
 import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from '@/lib/router';
+import { useParams, Link, useNavigate, useSearchParams } from '@/lib/router';
 import { useData } from '../context/DataContext';
 import { useCurrency } from '../context/CurrencyContext';
 import { useWishlist } from '../context/WishlistContext';
@@ -18,8 +18,9 @@ import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 
 export const ProductDetailPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { products, getWhatsAppUrl } = useData();
+  const { products, pricingConfig, getWhatsAppUrl } = useData();
   const { formatPrice } = useCurrency();
   const { wishlist, addToWishlist, removeFromWishlist } = useWishlist();
   const { addToCart, setCartOpen } = useCart();
@@ -61,11 +62,25 @@ export const ProductDetailPage: React.FC = () => {
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
 
-  // Sizing Calculator inputs
-  const [width, setWidth] = useState<number>(5);
-  const [height, setHeight] = useState<number>(10);
-  const [quantity, setQuantity] = useState<number>(1);
+  // Sizing Calculator inputs (synchronized with 3D Studio query parameters when transferred)
+  const initialW = Number(searchParams.get('w'));
+  const initialH = Number(searchParams.get('h'));
+  const initialQty = Number(searchParams.get('qty'));
+  const syncedFrom3D = searchParams.get('from3d') === '1';
+
+  const [width, setWidth] = useState<number>(initialW > 0 ? initialW : 5);
+  const [height, setHeight] = useState<number>(initialH > 0 ? initialH : 10);
+  const [quantity, setQuantity] = useState<number>(initialQty > 0 ? initialQty : 1);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const qw = Number(searchParams.get('w'));
+    const qh = Number(searchParams.get('h'));
+    const qq = Number(searchParams.get('qty'));
+    if (qw > 0) setWidth(qw);
+    if (qh > 0) setHeight(qh);
+    if (qq > 0) setQuantity(qq);
+  }, [searchParams]);
 
   // Customer Site & Contact Info for WhatsApp Order
   const [customerName, setCustomerName] = useState(user ? (user.displayName || `${user.firstName} ${user.lastName || ''}`.trim()) : '');
@@ -139,7 +154,10 @@ export const ProductDetailPage: React.FC = () => {
   const area = parseFloat((validatedWidth * validatedHeight).toFixed(2));
   const rate = product.pricePerSqFt || 2500;
   const totalArea = parseFloat((area * validatedQty).toFixed(2));
-  const estimatedTotal = Math.round(totalArea * rate);
+  const baseEstimatedTotal = Math.round(totalArea * rate);
+  const motorAutomationPct = pricingConfig.motorAutomationPercent;
+  const motorAutomationSurcharge = automaticSystem ? Math.round(baseEstimatedTotal * (motorAutomationPct / 100)) : 0;
+  const estimatedTotal = baseEstimatedTotal + motorAutomationSurcharge;
 
   const isSaved = wishlist.some(p => p.id === product.id);
 
@@ -348,7 +366,7 @@ export const ProductDetailPage: React.FC = () => {
     .slice(0, 4);
 
   return (
-    <div className="w-full bg-brand-dark min-h-screen text-stone-100 py-8 px-4 sm:px-6 lg:px-8 font-sans animate-fade-in">
+    <div className="w-full bg-[#05080E] min-h-screen text-stone-100 py-8 px-4 sm:px-6 lg:px-8 font-sans animate-fade-in">
       <div className="max-w-7xl mx-auto space-y-8">
         
         {/* ======================================================== */}
@@ -385,7 +403,7 @@ export const ProductDetailPage: React.FC = () => {
           <div className="lg:col-span-6 space-y-3.5">
             
             {/* 4-Angle Switcher Quick Control Bar */}
-            <div className="bg-brand-navy border border-stone-800 rounded-xl p-2 flex items-center justify-between gap-1 shadow-lg">
+            <div className="bg-[#0C1322] border border-stone-800 rounded-xl p-2 flex items-center justify-between gap-1 shadow-lg">
               <div className="flex items-center gap-1.5 px-2 text-[11px] font-mono text-brand-gold uppercase tracking-wider font-bold">
                 <Sparkles className="w-3.5 h-3.5 text-brand-gold shrink-0" />
                 <span className="hidden sm:inline">4-Side View Inspection</span>
@@ -473,7 +491,7 @@ export const ProductDetailPage: React.FC = () => {
                   key={idx}
                   type="button"
                   onClick={() => setActiveImageIndex(idx)}
-                  className={`relative rounded-xl overflow-hidden border transition-all text-left group cursor-pointer p-1 bg-brand-navy ${
+                  className={`relative rounded-xl overflow-hidden border transition-all text-left group cursor-pointer p-1 bg-[#0C1322] ${
                     activeImageIndex === idx 
                       ? 'border-brand-gold ring-2 ring-brand-gold/50 shadow-lg shadow-brand-gold/10' 
                       : 'border-stone-800 hover:border-stone-600 opacity-75 hover:opacity-100'
@@ -495,7 +513,7 @@ export const ProductDetailPage: React.FC = () => {
             </div>
 
             {/* Workshop Quality & 4-View Assurance Seal */}
-            <div className="p-3.5 bg-brand-navy border border-stone-800/90 rounded-xl flex items-center justify-between text-xs">
+            <div className="p-3.5 bg-[#0C1322] border border-stone-800/90 rounded-xl flex items-center justify-between text-xs">
               <div className="flex items-center gap-2 text-stone-300">
                 <ShieldCheck className="w-5 h-5 text-brand-gold shrink-0" />
                 <span>360° Structural Inspection & 10-Year Warranty</span>
@@ -605,6 +623,16 @@ export const ProductDetailPage: React.FC = () => {
                 </div>
               </div>
 
+              {syncedFrom3D && (
+                <div className="p-2.5 bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs rounded flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                    <span>Dimensions synced from 360° 3D Fabrication Studio ({validatedWidth}ft × {validatedHeight}ft).</span>
+                  </span>
+                  <Link to="/try-at-home" className="text-[11px] font-bold text-brand-gold underline shrink-0">Back to 3D Studio</Link>
+                </div>
+              )}
+
               {validationError && (
                 <div className="p-2.5 bg-rose-500/20 border border-rose-500/50 text-rose-300 text-xs rounded flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
@@ -622,6 +650,12 @@ export const ProductDetailPage: React.FC = () => {
                   <div className="flex justify-between text-slate-300">
                     <span>Total Area ({area} sq.ft × {validatedQty}):</span>
                     <span className="font-bold text-stone-100">{totalArea} sq.ft</span>
+                  </div>
+                )}
+                {automaticSystem && (
+                  <div className="flex justify-between text-amber-400">
+                    <span>Motor Automation (+{motorAutomationPct}%):</span>
+                    <span className="font-bold">+{formatPrice(motorAutomationSurcharge, true)}</span>
                   </div>
                 )}
                 <div className="flex justify-between items-center pt-2 border-t border-brand-light/40">
@@ -644,7 +678,7 @@ export const ProductDetailPage: React.FC = () => {
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={customDesign} onChange={(e) => setCustomDesign(e.target.checked)} className="rounded text-brand-gold" />
-                    <span>Custom CNC Laser Motif</span>
+                    <span>Custom CNC Motif</span>
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={colorChange} onChange={(e) => setColorChange(e.target.checked)} className="rounded text-brand-gold" />
@@ -652,7 +686,7 @@ export const ProductDetailPage: React.FC = () => {
                   </label>
                   <label className="flex items-center gap-2 cursor-pointer">
                     <input type="checkbox" checked={automaticSystem} onChange={(e) => setAutomaticSystem(e.target.checked)} className="rounded text-brand-gold" />
-                    <span>German Motor Automation</span>
+                    <span className="text-brand-gold font-semibold">Motor Automation (+{motorAutomationPct}%)</span>
                   </label>
                 </div>
 
@@ -677,7 +711,7 @@ export const ProductDetailPage: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-2 text-brand-gold text-xs font-heading font-bold uppercase tracking-wider">
                     <User className="w-4 h-4 text-brand-gold" />
-                    <span>Customer Details (Name, Phone & Site Address)</span>
+                    <span>Your Contact Information</span>
                   </span>
                   <span className="text-[10px] text-brand-gold/80 font-mono font-bold bg-brand-gold/10 px-2 py-0.5 rounded border border-brand-gold/30">
                     Required for WhatsApp Order
@@ -782,7 +816,7 @@ export const ProductDetailPage: React.FC = () => {
               {/* ======================================================== */}
               {/* DEDICATED ADD TO CART & INSTANT FABRICATION ORDER SECTION */}
               {/* ======================================================== */}
-              <div className="bg-gradient-to-b from-[#0F172A] to-brand-navy border border-brand-gold/60 rounded-xl p-4 sm:p-5 space-y-4 shadow-2xl relative overflow-hidden">
+              <div className="bg-gradient-to-b from-[#0F172A] to-[#0A101D] border border-brand-gold/60 rounded-xl p-4 sm:p-5 space-y-4 shadow-2xl relative overflow-hidden">
                 <div className="absolute top-0 right-0 w-32 h-32 bg-brand-gold/5 rounded-full blur-2xl pointer-events-none" />
 
                 <div className="flex items-center justify-between pb-3 border-b border-brand-light/40">

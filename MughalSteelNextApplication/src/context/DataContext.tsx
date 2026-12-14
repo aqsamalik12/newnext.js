@@ -3,8 +3,11 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import type { 
   Product, Quote, Order, CustomDesign, Review,
   Discount, ContactMessage, ActivityLog, Testimonial, WebsiteSettings, BlogPost,
-  ServiceItem, ProjectShowcase, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem
+  ServiceItem, ProjectShowcase, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem,
+  Studio3DDesign, AdminPricingAndCmsConfig
 } from '../types';
+import { FABRICATION_ITEM_CARDS, MATERIAL_SPEC_TIERS } from '../utils/bilingualCatalog';
+import { STUDIO_COATINGS, STUDIO_GAUGES, STUDIO_MATERIALS } from '../utils/studio3DEngine';
 import { SEED_PRODUCTS, SEED_TESTIMONIALS, SEED_BLOGS, SEED_SERVICES, SEED_PROJECTS, SEED_TEAM_MEMBERS, SEED_PROJECT_SHOWCASES, SEED_WHAT_IS_YOUR_PROJECT, PROJECT_CATEGORIES_DATA, type CategoryInfo } from '../data/seedData';
 import { apiRequest } from '../utils/api';
 import { dbService, type DbStats } from '../services/indexedDb';
@@ -120,6 +123,13 @@ interface DataContextType {
   quotes: Quote[];
   orders: Order[];
   savedDesigns: CustomDesign[];
+  studio3DDesigns: Studio3DDesign[];
+  addStudio3DDesign: (design: Omit<Studio3DDesign, 'id' | 'designCode' | 'createdAt' | 'updatedAt'> & { id?: string; designCode?: string }) => Promise<Studio3DDesign>;
+  updateStudio3DDesign: (design: Studio3DDesign) => Promise<void>;
+  deleteStudio3DDesign: (id: string) => Promise<void>;
+  pricingConfig: AdminPricingAndCmsConfig;
+  updatePricingConfig: (config: AdminPricingAndCmsConfig) => Promise<void>;
+  resetPricingConfig: () => Promise<void>;
   reviews: Review[];
   settings: WebsiteSettings;
   updateSettings: (settings: WebsiteSettings) => Promise<void>;
@@ -277,6 +287,27 @@ function withCurrentPhone(s: WebsiteSettings): WebsiteSettings {
   };
 }
 
+const DEFAULT_PRICING_CONFIG: AdminPricingAndCmsConfig = {
+  motorAutomationPercent: 45,
+  antiClimbSpikesPerSqFt: 250,
+  materialSpecTiers: MATERIAL_SPEC_TIERS.map((t) => ({ ...t })),
+  fabricationItems: FABRICATION_ITEM_CARDS.map((f) => ({ id: f.id, title: f.title, urdu: f.urdu, description: f.description, shopItemQuery: f.shopItemQuery })),
+  studioMaterials: STUDIO_MATERIALS.map((m) => ({ id: m.id, name: m.name, color: m.color, multiplier: m.multiplier, isGlass: m.isGlass })),
+  studioGauges: STUDIO_GAUGES.map((g, idx) => ({ id: 'gauge-' + idx, label: g.label, shortLabel: g.shortLabel, multiplier: g.multiplier })),
+  studioCoatings: [...STUDIO_COATINGS],
+  siteTexts: {
+    projectStepBadge: 'STEP 01 — PROJECT ARCHITECTURE SELECTION',
+    projectHeadingEn: 'WHAT IS YOUR PROJECT?',
+    projectHeadingUr: 'آپ کا پروجیکٹ کس قسم کا ہے؟',
+    fabricationHeadingEn: 'SELECT FABRICATION ITEM',
+    fabricationHeadingUr: 'آئٹم منتخب کریں',
+    studioHeadingEn: 'MUGHAL STEEL — LIVE 360° BUILDING SCANNER & 3D FABRICATION STUDIO',
+    studioHeadingUr: 'اپنے گھر پر ڈیزائن دیکھیں',
+    sideFrameSpec: 'Side Depth: 3.5-inch Heavy Gauge Structural Frame',
+    cartDisclaimer: '*Final price confirmed after site measurement',
+  },
+};
+
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -286,6 +317,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [savedDesigns, setSavedDesigns] = useState<CustomDesign[]>(() =>
     readLocalCollection<CustomDesign>('saved_designs', [])
   );
+  const [studio3DDesigns, setStudio3DDesigns] = useState<Studio3DDesign[]>(() =>
+    readLocalCollection<Studio3DDesign>('studio_3d_designs', [])
+  );
+  const [pricingConfig, setPricingConfig] = useState<AdminPricingAndCmsConfig>(() => {
+    try {
+      const saved = readLocalObject<Partial<AdminPricingAndCmsConfig> | null>('pricing_cms_config', null);
+      if (saved) return { ...DEFAULT_PRICING_CONFIG, ...saved, siteTexts: { ...DEFAULT_PRICING_CONFIG.siteTexts, ...(saved.siteTexts || {}) } };
+    } catch {}
+    return DEFAULT_PRICING_CONFIG;
+  });
   const [reviews, setReviews] = useState<Review[]>([]);
   const [settings, setSettings] = useState<WebsiteSettings>(() => {
     try {
@@ -377,6 +418,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useCloudSection('quotes', quotes, cloudReady, seedKeysRef);
   useCloudSection('orders', orders, cloudReady, seedKeysRef);
   useCloudSection('saved_designs', savedDesigns, cloudReady, seedKeysRef);
+  useCloudSection('studio_3d_designs', studio3DDesigns, cloudReady, seedKeysRef);
+  useCloudSection('pricing_cms_config', pricingConfig, cloudReady, seedKeysRef);
   useCloudSection('reviews', reviews, cloudReady, seedKeysRef);
   useCloudSection('discounts', discounts, cloudReady, seedKeysRef);
   useCloudSection('blogs', blogs, cloudReady, seedKeysRef);
@@ -1380,6 +1423,57 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setSavedDesigns(prev => prev.filter(d => d.id !== id));
   };
 
+  const addStudio3DDesign = async (design: Omit<Studio3DDesign, 'id' | 'designCode' | 'createdAt' | 'updatedAt'> & { id?: string; designCode?: string }): Promise<Studio3DDesign> => {
+    const now = new Date().toISOString();
+    const id = design.id || 's3d-' + Date.now();
+    const designCode = design.designCode || 'MSF-3D-' + String(Date.now()).slice(-6);
+    const record: Studio3DDesign = { ...design, id, designCode, createdAt: now, updatedAt: now };
+    setStudio3DDesigns(prev => {
+      const existsIdx = prev.findIndex(d => d.id === id);
+      const updated = existsIdx >= 0 ? prev.map((d, i) => (i === existsIdx ? { ...record, createdAt: d.createdAt } : d)) : [record, ...prev];
+      saveLocalCollection('studio_3d_designs', updated);
+      markCloudLocalChange('studio_3d_designs');
+      void pushRemoteState('studio_3d_designs', updated);
+      return updated;
+    });
+    return record;
+  };
+
+  const updateStudio3DDesign = async (design: Studio3DDesign): Promise<void> => {
+    const updatedRecord: Studio3DDesign = { ...design, updatedAt: new Date().toISOString() };
+    setStudio3DDesigns(prev => {
+      const updated = prev.map(d => (d.id === design.id ? updatedRecord : d));
+      saveLocalCollection('studio_3d_designs', updated);
+      markCloudLocalChange('studio_3d_designs');
+      void pushRemoteState('studio_3d_designs', updated);
+      return updated;
+    });
+  };
+
+  const deleteStudio3DDesign = async (id: string): Promise<void> => {
+    setStudio3DDesigns(prev => {
+      const updated = prev.filter(d => d.id !== id);
+      saveLocalCollection('studio_3d_designs', updated);
+      markCloudLocalChange('studio_3d_designs');
+      void pushRemoteState('studio_3d_designs', updated);
+      return updated;
+    });
+  };
+
+  const updatePricingConfig = async (config: AdminPricingAndCmsConfig): Promise<void> => {
+    setPricingConfig(config);
+    saveLocalObject('pricing_cms_config', config);
+    markCloudLocalChange('pricing_cms_config');
+    void pushRemoteState('pricing_cms_config', config);
+  };
+
+  const resetPricingConfig = async (): Promise<void> => {
+    setPricingConfig(DEFAULT_PRICING_CONFIG);
+    saveLocalObject('pricing_cms_config', DEFAULT_PRICING_CONFIG);
+    markCloudLocalChange('pricing_cms_config');
+    void pushRemoteState('pricing_cms_config', DEFAULT_PRICING_CONFIG);
+  };
+
   const addReview = async (review: Omit<Review, 'id' | 'date'>) => {
     const newRev: Review = {
       ...review,
@@ -1871,6 +1965,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       quotes,
       orders,
       savedDesigns,
+      studio3DDesigns,
+      addStudio3DDesign,
+      updateStudio3DDesign,
+      deleteStudio3DDesign,
+      pricingConfig,
+      updatePricingConfig,
+      resetPricingConfig,
       reviews,
       settings,
       updateSettings,

@@ -1,6 +1,6 @@
-'use client';
+﻿'use client';
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import type { CartItem } from '../types';
+import type { CartItem, Studio3DLine } from '../types';
 import { useData } from './DataContext';
 
 interface CartContextType {
@@ -8,6 +8,7 @@ interface CartContextType {
   cartOpen: boolean;
   setCartOpen: (open: boolean) => void;
   addToCart: (item: Omit<CartItem, 'quantity' | 'totalPrice'>, qty?: number) => void;
+  addStudio3DDesignToCart: (lines: Studio3DLine[], designCode: string, designId?: string) => { addedCount: number; updatedCount: number };
   removeFromCart: (id: string) => void;
   updateQuantity: (id: string, qty: number) => void;
   updateItemDimensions: (id: string, width: number, height: number, qty?: number) => void;
@@ -145,16 +146,28 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     saveCart(DEFAULT_BLUEPRINT_ITEMS);
   };
 
+  const computeCartItemTotal = (item: Pick<CartItem, 'area' | 'width' | 'height' | 'pricePerSqFt' | 'price' | 'quantity' | 'pricingMethod' | 'lineLengthFt'>) => {
+    const qty = Number(item.quantity) || 1;
+    const rate = Number(item.pricePerSqFt || item.price || 2500);
+    if (item.pricingMethod === 'per_unit') return Math.round(rate * qty);
+    if (item.pricingMethod === 'running_ft') {
+      const length = Number(item.lineLengthFt || item.width || 1);
+      return Math.round(length * rate * qty);
+    }
+    const area = Number(item.area) || parseFloat(((Number(item.width) || 1) * (Number(item.height) || 1)).toFixed(2));
+    return Math.round(area * rate * qty);
+  };
+
   const addToCart = (item: Omit<CartItem, 'quantity' | 'totalPrice'>, qty: number = 1) => {
     const area = Math.max(0.1, (item.width || 1) * (item.height || 1));
     const rate = item.pricePerSqFt || 2500;
-    const totalPrice = Math.round(area * rate * qty);
+    const totalPrice = computeCartItemTotal({ ...item, area, pricePerSqFt: rate, quantity: qty });
 
-    const existingIndex = cart.findIndex(c => c.id === item.id || (c.productCode === item.productCode && c.width === item.width && c.height === item.height));
+    const existingIndex = cart.findIndex(c => c.id === item.id || (c.productCode === item.productCode && c.width === item.width && c.height === item.height && c.buildingSide === item.buildingSide && c.material === item.material));
     if (existingIndex > -1) {
       const updated = [...cart];
       updated[existingIndex].quantity += qty;
-      updated[existingIndex].totalPrice = Math.round(updated[existingIndex].area * updated[existingIndex].pricePerSqFt * updated[existingIndex].quantity);
+      updated[existingIndex].totalPrice = computeCartItemTotal(updated[existingIndex]);
       saveCart(updated);
     } else {
       const newItem: CartItem = {
@@ -166,6 +179,62 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       saveCart([...cart, newItem]);
     }
+  };
+
+  const addStudio3DDesignToCart = (lines: Studio3DLine[], designCode: string, designId?: string) => {
+    if (!lines.length) return { addedCount: 0, updatedCount: 0 };
+    const updatedCart = [...cart];
+    let addedCount = 0;
+    let updatedCount = 0;
+
+    lines.forEach((line) => {
+      const cartItemId = `studio3d-${designCode}-${line.id}`;
+      const payload: CartItem = {
+        id: cartItemId,
+        productId: line.productId,
+        productCode: line.productCode,
+        productName: line.productName,
+        productImage: line.productImage,
+        category: line.productCategory,
+        item: line.productItem,
+        width: line.calibratedLengthFt,
+        height: line.heightFt,
+        area: line.areaSqFt,
+        pricePerSqFt: line.unitRate,
+        quantity: line.quantity,
+        totalPrice: line.estimatedPrice,
+        material: line.material,
+        finish: line.coating,
+        coating: line.coating,
+        gauge: line.gauge,
+        pricingMethod: line.pricingMethod,
+        buildingSide: line.buildingSide,
+        lineLengthFt: line.calibratedLengthFt,
+        designReferenceId: designId || designCode,
+        designCode,
+        isCalibrated: line.isCalibrated,
+        from3DStudio: true,
+        studioLineId: line.id,
+        customNotes: `3D Studio (${designCode}) â€¢ ${line.buildingSide.toUpperCase()} Side â€¢ ${line.surfaceName} â€¢ ${line.material} (${line.gauge}) â€¢ ${line.isCalibrated ? 'Calibrated' : 'Approx. Preview'}`,
+      };
+
+      const existingIdx = updatedCart.findIndex(
+        (c) =>
+          c.id === cartItemId ||
+          (c.from3DStudio && c.studioLineId === line.id && c.designCode === designCode)
+      );
+
+      if (existingIdx > -1) {
+        updatedCart[existingIdx] = payload;
+        updatedCount += 1;
+      } else {
+        updatedCart.push(payload);
+        addedCount += 1;
+      }
+    });
+
+    saveCart(updatedCart);
+    return { addedCount, updatedCount };
   };
 
   const removeFromCart = (id: string) => {
@@ -180,8 +249,8 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     const updated = cart.map(c => {
       if (c.id === id) {
-        const totalPrice = Math.round(c.area * c.pricePerSqFt * qty);
-        return { ...c, quantity: qty, totalPrice };
+        const nextItem = { ...c, quantity: qty };
+        return { ...nextItem, totalPrice: computeCartItemTotal(nextItem) };
       }
       return c;
     });
@@ -193,14 +262,17 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (c.id === id) {
         const newQty = qty !== undefined ? qty : c.quantity;
         const area = parseFloat((width * height).toFixed(2));
-        const totalPrice = Math.round(area * c.pricePerSqFt * newQty);
-        return {
+        const nextItem = {
           ...c,
           width,
           height,
+          lineLengthFt: c.pricingMethod === 'running_ft' ? width : c.lineLengthFt,
           area,
           quantity: newQty,
-          totalPrice
+        };
+        return {
+          ...nextItem,
+          totalPrice: computeCartItemTotal(nextItem)
         };
       }
       return c;
@@ -233,7 +305,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   // Pricing calculations
-  const cartSubtotal = cart.reduce((sum, item) => sum + (item.area * item.pricePerSqFt * item.quantity), 0);
+  const cartSubtotal = cart.reduce((sum, item) => sum + computeCartItemTotal(item), 0);
   const cartDiscount = Math.round(cartSubtotal * discountPercent);
   const cartShipping = 0;
   const cartTax = 0;
@@ -243,7 +315,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
     const totalArea = cart.reduce((sum, item) => sum + (item.area * item.quantity), 0);
 
-    let msg = `*Mughal Steel Fabrication – New Inquiry*\n\n`;
+    let msg = `*Mughal Steel Fabrication â€“ New Inquiry*\n\n`;
     msg += `*Customer Details:*\n`;
     msg += `Name: ${customerName}\n`;
     msg += `Phone: ${customerPhone}\n`;
@@ -255,9 +327,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const area = Number(item.area || ((item.width || 1) * (item.height || 1)) || 0);
       const qty = Number(item.quantity || 1);
       const lineTotal = Number(item.totalPrice != null ? item.totalPrice : Math.round(area * rate * qty));
-      msg += `${idx + 1}. ${item.productCode || 'ITEM'} – ${item.productName || 'Fabrication Item'}\n`;
-      msg += `Size: ${item.width || 0}ft × ${item.height || 0}ft | Area: ${area} Sq.ft\n`;
-      msg += `Rate: Rs. ${rate.toLocaleString()} | Qty: ${qty}\n`;
+      msg += `${idx + 1}. ${item.productCode || 'ITEM'} â€“ ${item.productName || 'Fabrication Item'}\n`;
+      msg += `Size: ${item.width || 0}ft Ã— ${item.height || 0}ft | Area: ${area} Sq.ft\n`;
+      if (item.material || item.gauge || item.finish) {
+        msg += `Specs: ${item.material || 'Mild Steel'}${item.gauge ? ` | ${item.gauge}` : ''}${item.finish ? ` | ${item.finish}` : ''}\n`;
+      }
+      if (item.customNotes) {
+        msg += `Options: ${item.customNotes}\n`;
+      }
+      msg += `Rate: Rs. ${rate.toLocaleString()}/sq.ft | Qty: ${qty}\n`;
       msg += `Total: Rs. ${lineTotal.toLocaleString()}\n\n`;
     });
 
@@ -280,6 +358,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         cartOpen,
         setCartOpen,
         addToCart,
+        addStudio3DDesignToCart,
         removeFromCart,
         updateQuantity,
         updateItemDimensions,
@@ -309,3 +388,4 @@ export const useCart = (): CartContextType => {
   }
   return context;
 };
+
