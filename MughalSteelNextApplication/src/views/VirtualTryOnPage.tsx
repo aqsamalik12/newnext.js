@@ -579,9 +579,6 @@ export const VirtualTryOnPage: React.FC = () => {
                 <h1 className="text-xl sm:text-2xl md:text-3xl font-heading font-black uppercase tracking-wider text-stone-100">
                   {pricingConfig.siteTexts.studioHeadingEn}
                 </h1>
-                <span dir="rtl" lang="ur" className="text-lg font-bold text-brand-gold">
-                  {pricingConfig.siteTexts.studioHeadingUr}
-                </span>
               </div>
               <p className="text-slate-400 text-xs max-w-2xl leading-relaxed">
                 Scan all 4 sides of your building in 360°, draw calibrated lines to place real Mughal Steel gates, balcony railings, grills &amp; staircases with instant PKR pricing — or switch anytime to our Classic 2D Photo Try-On Visualizer.

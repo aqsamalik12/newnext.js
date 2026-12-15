@@ -16,11 +16,6 @@ import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 import { useCart } from '../context/CartContext';
 import type { ProjectDesignItem, ProjectSubcategoryItem, WhatIsYourProjectItem } from '../types';
 import { ThreeAnglePreview } from '../components/project/ThreeAnglePreview';
-import {
-  FABRICATION_ITEM_CARDS,
-  MATERIAL_SPEC_TIERS,
-  getCategoryUrduName,
-} from '../utils/bilingualCatalog';
 
 export const WhatIsYourProjectPage: React.FC = () => {
   const { category: routeCat, subcategory: routeSub, designId: routeDes } = useParams<{ 
@@ -34,7 +29,6 @@ export const WhatIsYourProjectPage: React.FC = () => {
 
   const { whatIsYourProject, products, pricingConfig, getWhatsAppUrl } = useData();
   const activeMaterialTiers = pricingConfig.materialSpecTiers;
-  const activeFabricationItems = pricingConfig.fabricationItems;
   const motorPct = pricingConfig.motorAutomationPercent;
   const spikesRate = pricingConfig.antiClimbSpikesPerSqFt;
   const { formatPrice } = useCurrency();
@@ -256,7 +250,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
     return Math.round(total);
   }, [baseFabricationSubtotal, automationSurcharge, antiClimbSpikes, totalArea, spikesRate]);
 
-  // Gallery images array
+  // Gallery images array (strictly capped at max 4 photos)
   const galleryImages = useMemo(() => {
     if (!activeDesign) return [];
     const list: string[] = [];
@@ -271,7 +265,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
         if (img && !list.includes(img)) list.push(img);
       });
     }
-    return list.length > 0 ? list : [FALLBACK_IMAGE_URL];
+    return list.length > 0 ? list.slice(0, 4) : [FALLBACK_IMAGE_URL];
   }, [activeDesign, matchedProduct]);
 
   // Quick Add to Cart for Design Cards
@@ -593,83 +587,6 @@ export const WhatIsYourProjectPage: React.FC = () => {
       </div>
 
       {/* ===================================================================== */}
-      {/* PROGRESSIVE 4-STEP FABRICATION WORKFLOW BAR                           */}
-      {/* ===================================================================== */}
-      <div className="bg-[#070D19] border-b border-brand-light/25 py-3">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-            {[
-              {
-                num: 1,
-                label: 'STEP 1 — FABRICATION ITEM',
-                isActive: !activeCategory,
-                isCompleted: Boolean(activeCategory),
-                onClick: () => navigate('/what-is-your-project'),
-              },
-              {
-                num: 2,
-                label: 'STEP 2 — ITEMS',
-                isActive: Boolean(activeCategory && !activeSubcategory),
-                isCompleted: Boolean(activeSubcategory),
-                onClick: () => {
-                  if (activeCategory) {
-                    navigate(`/what-is-your-project/${activeCategory.category.toLowerCase().replace(/[\s&]+/g, '-')}`);
-                  }
-                },
-              },
-              {
-                num: 3,
-                label: 'STEP 3 — DESIGNS',
-                isActive: Boolean(activeCategory && activeSubcategory && !activeDesign),
-                isCompleted: Boolean(activeDesign),
-                onClick: () => {
-                  if (activeCategory && activeSubcategory) {
-                    const catSlug = activeCategory.category.toLowerCase().replace(/[\s&]+/g, '-');
-                    const subSlug = (activeSubcategory.slug || activeSubcategory.title).toLowerCase().replace(/[\s&]+/g, '-');
-                    navigate(`/what-is-your-project/${catSlug}/${subSlug}`);
-                  }
-                },
-              },
-              {
-                num: 4,
-                label: 'STEP 4 — 3D VIEW & RATE',
-                isActive: Boolean(activeDesign),
-                isCompleted: false,
-                onClick: () => {},
-              },
-            ].map((step) => (
-              <button
-                key={step.num}
-                type="button"
-                onClick={step.onClick}
-                disabled={!step.isActive && !step.isCompleted}
-                className={`px-3 py-2 rounded-lg border text-left transition-all flex items-center justify-between gap-2 text-[10px] sm:text-[11px] font-mono font-bold uppercase tracking-wider ${
-                  step.isActive
-                    ? 'bg-brand-gold text-brand-dark border-brand-gold shadow-lg shadow-brand-gold/20'
-                    : step.isCompleted
-                    ? 'bg-emerald-950/50 text-emerald-300 border-emerald-500/40 hover:border-brand-gold cursor-pointer'
-                    : 'bg-[#0B1222] text-slate-500 border-slate-800 cursor-not-allowed'
-                }`}
-              >
-                <span className="truncate">{step.label}</span>
-                {step.isCompleted ? (
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                ) : (
-                  <span
-                    className={`w-4 h-4 rounded-full flex items-center justify-center text-[9px] shrink-0 ${
-                      step.isActive ? 'bg-brand-dark text-brand-gold' : 'bg-slate-800 text-slate-500'
-                    }`}
-                  >
-                    {step.num}
-                  </span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* ===================================================================== */}
       {/* VIEW LEVEL 1: NO CATEGORY SELECTED -> DISPLAY ALL PROJECT CATEGORIES */}
       {/* ===================================================================== */}
       {!activeCategory && (
@@ -685,10 +602,6 @@ export const WhatIsYourProjectPage: React.FC = () => {
             <h1 className="text-2xl sm:text-4xl font-heading font-black uppercase text-stone-100 tracking-wide">
               {pricingConfig.siteTexts.projectHeadingEn}
             </h1>
-
-            <p dir="rtl" lang="ur" className="text-xl sm:text-2xl font-bold text-brand-gold leading-relaxed">
-              {pricingConfig.siteTexts.projectHeadingUr}
-            </p>
             
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-sans">
               Choose your project category below to discover specialized subcategories, browse real certified steel designs, inspect 3 angles, calculate instant square foot pricing, and order directly on WhatsApp.
@@ -743,9 +656,6 @@ export const WhatIsYourProjectPage: React.FC = () => {
                       <h3 className="font-heading font-black text-base text-stone-100 group-hover:text-brand-gold transition-colors uppercase">
                         {cat.title || cat.category}
                       </h3>
-                      <p dir="rtl" lang="ur" className="text-sm font-bold text-brand-gold/90">
-                        {getCategoryUrduName(cat.category)}
-                      </p>
                       
                       <p className="text-xs text-slate-400 font-sans line-clamp-2 leading-relaxed">
                         {cat.tagline || cat.description}
@@ -779,56 +689,6 @@ export const WhatIsYourProjectPage: React.FC = () => {
             })}
           </div>
 
-          {/* =============================================================== */}
-          {/* DIRECT FABRICATION ITEM SELECTION (BILINGUAL ENGLISH + URDU)    */}
-          {/* =============================================================== */}
-          <div className="pt-6 border-t border-brand-light/30 space-y-5">
-            <div className="text-center space-y-1.5">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-mono font-bold uppercase tracking-widest rounded-full">
-                <Layers className="w-3 h-3" />
-                <span>Direct Item Selection</span>
-              </span>
-              <h2 className="text-xl sm:text-3xl font-heading font-black uppercase text-stone-100 tracking-wide">
-                {pricingConfig.siteTexts.fabricationHeadingEn}
-              </h2>
-              <p dir="rtl" lang="ur" className="text-lg sm:text-xl font-bold text-brand-gold">
-                {pricingConfig.siteTexts.fabricationHeadingUr}
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {activeFabricationItems.map((itemCard) => (
-                <button
-                  key={itemCard.id}
-                  type="button"
-                  onClick={() => navigate(`/products?item=${encodeURIComponent(itemCard.shopItemQuery)}`)}
-                  className="group bg-[#0A111F] border border-brand-light/50 hover:border-brand-gold rounded-xl p-5 text-left transition-all hover:-translate-y-0.5 hover:shadow-xl hover:shadow-brand-gold/10 flex flex-col justify-between gap-3 cursor-pointer"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="w-10 h-10 rounded-lg bg-brand-gold/15 border border-brand-gold/40 flex items-center justify-center text-brand-gold">
-                        <ShieldCheck className="w-5 h-5" />
-                      </div>
-                      <span dir="rtl" lang="ur" className="text-sm font-bold text-brand-gold">
-                        {itemCard.urdu}
-                      </span>
-                    </div>
-                    <h3 className="font-heading font-black text-sm uppercase text-stone-100 group-hover:text-brand-gold transition-colors">
-                      {itemCard.title}
-                    </h3>
-                    <p className="text-xs text-slate-400 leading-relaxed">
-                      {itemCard.description}
-                    </p>
-                  </div>
-                  <div className="pt-2 border-t border-brand-light/30 flex items-center justify-between text-[11px] font-bold text-brand-gold">
-                    <span>Browse Designs</span>
-                    <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-
         </div>
       )}
 
@@ -846,7 +706,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
               <div className="lg:col-span-8 space-y-3">
                 <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-mono font-bold uppercase tracking-widest rounded-full">
                   <Sparkles className="w-3 h-3 text-brand-gold" />
-                  <span>Step 2: Choose Project Subcategory</span>
+                  <span>Choose Project Subcategory</span>
                 </div>
 
                 <h1 className="text-2xl sm:text-4xl font-heading font-black uppercase text-stone-100 tracking-wide">
@@ -1052,60 +912,74 @@ export const WhatIsYourProjectPage: React.FC = () => {
       {activeCategory && activeSubcategory && !activeDesign && (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-8 animate-fade-in">
 
-          {/* Subcategory Banner */}
-          <div className="bg-[#0C1527] border border-brand-gold/30 rounded-2xl p-6 sm:p-7 relative overflow-hidden shadow-xl space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 px-3 py-0.5 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-mono font-bold uppercase tracking-widest rounded-full">
-                  <span>STEP 3 — DESIGNS</span>
+          {/* Subcategory Banner with Live Active Subcategory Photo */}
+          <div className="bg-gradient-to-r from-[#0C1527] to-[#070D18] border border-brand-gold/40 rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-2xl space-y-5">
+            <div className="absolute top-0 right-0 w-96 h-96 bg-brand-gold/10 rounded-full blur-3xl pointer-events-none" />
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center relative z-10">
+              <div className="lg:col-span-8 space-y-3">
+                <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-mono font-bold uppercase tracking-widest rounded-full">
+                  <Sparkles className="w-3 h-3 text-brand-gold" />
+                  <span>{activeCategory.category} • {activeSubcategory.title}</span>
                 </div>
-                <div className="flex flex-wrap items-baseline gap-3">
-                  <h1 className="text-2xl sm:text-3xl font-heading font-black uppercase text-stone-100">
-                    {activeSubcategory.title} DESIGNS
-                  </h1>
-                  <span dir="rtl" lang="ur" className="text-lg sm:text-xl font-bold text-brand-gold">
-                    منتخب شدہ ڈیزائنز
-                  </span>
-                </div>
-                <p className="text-xs text-slate-300 font-sans max-w-2xl">
-                  Click any product card to view Front, Back &amp; Side angles, try it on your home photo, and calculate exact pricing.
+
+                <h1 className="text-2xl sm:text-4xl font-heading font-black uppercase text-stone-100 tracking-wide">
+                  {activeSubcategory.title} DESIGNS
+                </h1>
+
+                <p className="text-xs sm:text-sm text-slate-300 font-sans leading-relaxed max-w-2xl">
+                  {activeSubcategory.description || 'Click any product card to view Front, Back & Side angles, try it on your home photo, and calculate exact pricing.'}
                 </p>
+
+                {categorySubcategories.length > 1 && (
+                  <div className="space-y-1.5 pt-1">
+                    <span className="text-[10px] font-mono text-slate-400 block uppercase">
+                      Other Subcategories in {activeCategory.category}:
+                    </span>
+                    <div className="flex gap-1.5 flex-wrap">
+                      {categorySubcategories.map(s => {
+                        const isCurrent = s.id === activeSubcategory.id || s.title.toLowerCase() === activeSubcategory.title.toLowerCase();
+                        return (
+                          <button
+                            key={s.id || s.title}
+                            onClick={() => handleSelectSubcategory(s)}
+                            className={`text-[10px] font-bold px-2.5 py-1 rounded transition cursor-pointer ${
+                              isCurrent
+                                ? 'bg-brand-gold text-brand-dark font-black shadow'
+                                : 'bg-black/50 text-slate-300 hover:text-white border border-brand-light/50 hover:border-brand-gold/60'
+                            }`}
+                          >
+                            {s.title}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2 pt-2 text-[10px] font-mono font-bold uppercase tracking-wider">
+                  <span className="px-2.5 py-1 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold">3-ANGLE INSPECTION</span>
+                  <span className="px-2.5 py-1 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold">TRY AT HOME</span>
+                  <span className="px-2.5 py-1 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold">CUSTOM SIZE RATE</span>
+                  <span className="px-2.5 py-1 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-400">WHATSAPP ORDER</span>
+                </div>
               </div>
 
-              {/* Subcategory Switcher in Same Category */}
-              {categorySubcategories.length > 1 && (
-                <div className="space-y-1 sm:text-right">
-                  <span className="text-[10px] font-mono text-slate-400 block uppercase">
-                    Other Subcategories in {activeCategory.category}:
-                  </span>
-                  <div className="flex sm:justify-end gap-1.5 flex-wrap">
-                    {categorySubcategories.map(s => {
-                      const isCurrent = s.id === activeSubcategory.id || s.title.toLowerCase() === activeSubcategory.title.toLowerCase();
-                      return (
-                        <button
-                          key={s.id || s.title}
-                          onClick={() => handleSelectSubcategory(s)}
-                          className={`text-[10px] font-bold px-2.5 py-1 rounded transition cursor-pointer ${
-                            isCurrent
-                              ? 'bg-brand-gold text-brand-dark font-black'
-                              : 'bg-black/50 text-slate-300 hover:text-white border border-brand-light/50'
-                          }`}
-                        >
-                          {s.title}
-                        </button>
-                      );
-                    })}
+              <div className="lg:col-span-4">
+                <div className="relative aspect-[16/10] sm:aspect-[4/3] rounded-xl overflow-hidden border border-brand-gold/40 shadow-2xl bg-black">
+                  <img
+                    src={activeSubcategory.image || subcategoryDesigns[0]?.image || activeCategory.image || FALLBACK_IMAGE_URL}
+                    alt={activeSubcategory.title}
+                    onError={handleImageError}
+                    className="w-full h-full object-cover transition-all duration-500"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                  <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[10px] font-mono text-brand-gold">
+                    <span>{subcategoryDesigns.length} {subcategoryDesigns.length === 1 ? 'Design' : 'Designs'}</span>
+                    <span className="text-emerald-400">{activeSubcategory.title}</span>
                   </div>
                 </div>
-              )}
-            </div>
-
-            {/* 4 Key Feature Pills */}
-            <div className="flex flex-wrap gap-2 pt-3 border-t border-brand-light/30 text-[10px] font-mono font-bold uppercase tracking-wider">
-              <span className="px-2.5 py-1 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold">3-ANGLE INSPECTION</span>
-              <span className="px-2.5 py-1 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold">TRY AT HOME</span>
-              <span className="px-2.5 py-1 rounded bg-brand-gold/15 border border-brand-gold/40 text-brand-gold">CUSTOM SIZE RATE</span>
-              <span className="px-2.5 py-1 rounded bg-emerald-950/60 border border-emerald-500/40 text-emerald-400">WHATSAPP ORDER</span>
+              </div>
             </div>
           </div>
 
@@ -1286,15 +1160,16 @@ export const WhatIsYourProjectPage: React.FC = () => {
                 frontImage={galleryImages[0] || activeDesign.image}
                 backImage={galleryImages[1] || activeDesign.image}
                 sideImage={galleryImages[2] || activeDesign.image}
+                overrideImage={galleryImages[activeGalleryIndex] || activeDesign.image}
                 frameSpec={pricingConfig.siteTexts.sideFrameSpec}
                 onFullscreen={(url) => setFullscreenImage(url)}
                 tryAtHomeUrl={`/try-at-home?designId=${encodeURIComponent(activeDesign.id)}&category=${encodeURIComponent(activeCategory.category)}&subcategory=${encodeURIComponent(activeSubcategory.title)}&code=${encodeURIComponent(activeDesign.productCode || 'MSF')}&from=what-is-your-project`}
               />
 
-              {/* Thumbnails Row */}
+              {/* Thumbnails Row (Max 4 Images) */}
               {galleryImages.length > 1 && (
                 <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
-                  {galleryImages.map((img, idx) => (
+                  {galleryImages.slice(0, 4).map((img, idx) => (
                     <button
                       key={idx}
                       type="button"
@@ -1310,50 +1185,6 @@ export const WhatIsYourProjectPage: React.FC = () => {
                   ))}
                 </div>
               )}
-
-              {/* Detailed Technical Specifications Panel */}
-              <div className="bg-[#0A101C] border border-brand-light/50 rounded-xl p-5 space-y-4 shadow-lg">
-                <h4 className="font-heading font-black text-xs uppercase tracking-wider text-brand-gold flex items-center gap-2 border-b border-brand-light/40 pb-2">
-                  <ShieldCheck className="w-4 h-4 text-brand-gold" />
-                  <span>Technical Engineering Specifications</span>
-                </h4>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-mono">
-                  <div className="bg-black/50 p-2.5 rounded border border-brand-light/30">
-                    <span className="text-slate-400 block text-[10px] uppercase">Steel Gauge / Profile</span>
-                    <strong className="text-stone-100 text-xs mt-0.5 block">
-                      {activeDesign.gaugeSpec || activeCategory.gaugeSpec || '14-Gauge Cold-Rolled MS'}
-                    </strong>
-                  </div>
-
-                  <div className="bg-black/50 p-2.5 rounded border border-brand-light/30">
-                    <span className="text-slate-400 block text-[10px] uppercase">Protective Finishing</span>
-                    <strong className="text-stone-100 text-xs mt-0.5 block">
-                      {activeDesign.finishSpec || activeCategory.finishSpec || 'Electrostatic Powder Coat (200°C)'}
-                    </strong>
-                  </div>
-
-                  <div className="bg-black/50 p-2.5 rounded border border-brand-light/30">
-                    <span className="text-slate-400 block text-[10px] uppercase">Fabrication Standard</span>
-                    <strong className="text-stone-100 text-xs mt-0.5 block">
-                      ±0.1mm CNC Fiber Laser &amp; CO2 MIG Welded
-                    </strong>
-                  </div>
-
-                  <div className="bg-black/50 p-2.5 rounded border border-brand-light/30">
-                    <span className="text-slate-400 block text-[10px] uppercase">Execution &amp; Warranty</span>
-                    <strong className="text-stone-100 text-xs mt-0.5 block">
-                      Mughal Steel 5-Year Structural Guarantee
-                    </strong>
-                  </div>
-                </div>
-
-                <div className="text-[11px] text-slate-400 space-y-1 font-sans">
-                  <p>• Free on-site laser survey and measurement verification across Islamabad and Rawalpindi.</p>
-                  <p>• 3D CAD fabrication drawing shared with client prior to workshop cutting.</p>
-                  <p>• Delivery, hoisting, and on-site anchor erection included with direct fabrication orders.</p>
-                </div>
-              </div>
 
             </div>
 
@@ -1391,16 +1222,13 @@ export const WhatIsYourProjectPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* MATERIAL SPECIFICATION PANEL (BILINGUAL + 4 REFERENCE TIERS) */}
+              {/* MATERIAL SPECIFICATION PANEL (4 REFERENCE TIERS) */}
               <div className="bg-[#0A101C] border border-brand-light/60 rounded-xl p-5 space-y-3.5 shadow-xl">
                 <div className="flex items-center justify-between border-b border-brand-light/30 pb-2.5">
                   <div>
                     <h3 className="font-heading font-black text-xs uppercase tracking-wider text-stone-100">
                       MATERIAL SPECIFICATION
                     </h3>
-                    <p dir="rtl" lang="ur" className="text-xs font-bold text-brand-gold mt-0.5">
-                      میٹریل کی تفصیل
-                    </p>
                   </div>
                   <button
                     type="button"
@@ -1435,8 +1263,8 @@ export const WhatIsYourProjectPage: React.FC = () => {
                           </span>
                           {isSelected && <CheckCircle2 className="w-4 h-4 text-brand-gold shrink-0" />}
                         </div>
-                        <span dir="rtl" lang="ur" className="text-[11px] text-slate-300">
-                          {tier.urdu}
+                        <span className="text-[10px] text-slate-400">
+                          {tier.finishing}
                         </span>
                         <div className="flex items-center justify-between pt-1 border-t border-brand-light/20 text-[10px] font-mono">
                           <span className="text-slate-400">{tier.gauge}</span>

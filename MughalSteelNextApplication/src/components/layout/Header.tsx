@@ -82,7 +82,7 @@ export const Header: React.FC = () => {
     let animationFrameId: number | null = null;
     let isTicking = false;
 
-    const sections = ['home', 'products', 'projects', 'reviews', 'services', 'about', 'contact'];
+    const sections = ['home', 'what-is-your-project', 'products', 'services', 'portfolio', 'projects', 'reviews', 'about', 'contact'];
 
     const onScroll = () => {
       if (!isTicking) {
@@ -282,14 +282,14 @@ export const Header: React.FC = () => {
           </div>
 
           {/* 2. CENTER: NAVIGATION MENU ITEMS (CLEAN SPACING & ZERO OVERLAP) */}
-          <div className="hidden lg:flex items-center justify-center flex-1 mx-3 xl:mx-8 shrink">
-            <nav className="flex items-center space-x-3.5 xl:space-x-6 font-heading">
+          <div className="hidden lg:flex items-center justify-center flex-1 mx-2 xl:mx-5 shrink">
+            <nav className="flex items-center space-x-2.5 xl:space-x-4 font-heading">
               
-              {/* HOME (Single Page Link) */}
+              {/* 1. HOME */}
               <button 
                 type="button"
                 onClick={() => handleNavClick('home', '/')}
-                className={`text-[11px] xl:text-xs font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
+                className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
                   isNavActive('home', '/') && location.pathname === '/' 
                     ? 'text-brand-gold font-bold' 
                     : 'text-stone-300 hover:text-brand-gold'
@@ -298,44 +298,7 @@ export const Header: React.FC = () => {
                 HOME
               </button>
 
-              {/* PRODUCTS (Dropdown/MegaMenu) */}
-              <div 
-                className="relative group/nav"
-                onMouseEnter={() => { handleMouseEnterMega('items'); prefetchRoute('products'); }}
-                onMouseLeave={handleMouseLeaveMega}
-              >
-                <button 
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleNavClick('products', '/items');
-                  }}
-                  className={`text-[11px] xl:text-xs font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center gap-1 whitespace-nowrap ${
-                    isNavActive('products', '/items') || isNavActive('products', '/product') || activeMegaType === 'items'
-                      ? 'text-brand-gold font-bold' 
-                      : 'text-stone-300 hover:text-brand-gold'
-                  }`}
-                >
-                  <span>PRODUCTS</span>
-                  <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${activeMegaType === 'items' ? 'rotate-180 text-brand-gold' : 'text-stone-400 group-hover/nav:text-brand-gold'}`} />
-                </button>
-              </div>
-
-              {/* PORTFOLIO (Direct Nav Button - Smooth Scroll to #portfolio / Page) */}
-              <button 
-                type="button"
-                onClick={() => handleNavClick('portfolio', '/portfolio')}
-                onMouseEnter={() => prefetchRoute('portfolio')}
-                className={`text-[11px] xl:text-xs font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
-                  isNavActive('portfolio', '/portfolio')
-                    ? 'text-brand-gold font-bold' 
-                    : 'text-stone-300 hover:text-brand-gold'
-                }`}
-              >
-                PORTFOLIO
-              </button>
-
-              {/* PROJECTS (Dropdown/MegaMenu - Smooth Scroll to #projects) */}
+              {/* 2. WHAT IS YOUR PROJECT */}
               <div 
                 className="relative group/nav"
                 onMouseEnter={() => { handleMouseEnterMega('categories'); prefetchRoute('categories'); }}
@@ -345,39 +308,66 @@ export const Header: React.FC = () => {
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleNavClick('projects', '/categories');
+                    handleNavClick('what-is-your-project', '/what-is-your-project');
                   }}
-                  className={`text-[11px] xl:text-xs font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center gap-1 whitespace-nowrap ${
-                    isNavActive('projects', '/projects') || isNavActive('projects', '/categories') || activeMegaType === 'categories'
+                  className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center gap-1 whitespace-nowrap ${
+                    isNavActive('what-is-your-project', '/what-is-your-project') || isNavActive('projects', '/categories') || activeMegaType === 'categories'
                       ? 'text-brand-gold font-bold' 
                       : 'text-stone-300 hover:text-brand-gold'
                   }`}
                 >
-                  <span>PROJECTS</span>
+                  <span>WHAT IS YOUR PROJECT</span>
                   <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${activeMegaType === 'categories' ? 'rotate-180 text-brand-gold' : 'text-stone-400 group-hover/nav:text-brand-gold'}`} />
                 </button>
               </div>
 
-              {/* REVIEWS (Direct Link to Reviews) */}
+              {/* 3. ITEMS */}
+              <div 
+                className="relative group/nav"
+                onMouseEnter={() => { handleMouseEnterMega('items'); prefetchRoute('products'); }}
+                onMouseLeave={handleMouseLeaveMega}
+              >
+                <button 
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveMegaType(null);
+                    navigate('/items');
+                  }}
+                  className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center gap-1 whitespace-nowrap ${
+                    location.pathname === '/items' || activeMegaType === 'items'
+                      ? 'text-brand-gold font-bold' 
+                      : 'text-stone-300 hover:text-brand-gold'
+                  }`}
+                >
+                  <span>ITEMS</span>
+                  <ChevronDown className={`w-3 h-3 transition-transform duration-200 ${activeMegaType === 'items' ? 'rotate-180 text-brand-gold' : 'text-stone-400 group-hover/nav:text-brand-gold'}`} />
+                </button>
+              </div>
+
+              {/* 4. PRODUCTS */}
               <button 
                 type="button"
-                onClick={() => handleNavClick('reviews', '/projects#reviews')}
-                onMouseEnter={() => prefetchRoute('reviews')}
-                className={`text-[11px] xl:text-xs font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
-                  isNavActive('reviews', '/reviews') || location.hash === '#reviews'
+                onClick={() => {
+                  setActiveMegaType(null);
+                  navigate('/products');
+                }}
+                onMouseEnter={() => prefetchRoute('products')}
+                className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
+                  isNavActive('products', '/products') || isNavActive('products', '/product')
                     ? 'text-brand-gold font-bold' 
                     : 'text-stone-300 hover:text-brand-gold'
                 }`}
               >
-                REVIEWS
+                PRODUCTS
               </button>
 
-              {/* SERVICES (Direct Nav Button - Smooth Scroll to #services) */}
+              {/* 5. SERVICES */}
               <button 
                 type="button"
-                onClick={() => handleNavClick('services')}
+                onClick={() => handleNavClick('services', '/services')}
                 onMouseEnter={() => prefetchRoute('services')}
-                className={`text-[11px] xl:text-xs font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 whitespace-nowrap ${
+                className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 whitespace-nowrap ${
                   isNavActive('services', '/services')
                     ? 'text-brand-gold font-bold' 
                     : 'text-stone-300 hover:text-brand-gold'
@@ -386,12 +376,40 @@ export const Header: React.FC = () => {
                 SERVICES
               </button>
 
-              {/* ABOUT US (Direct Nav Button - Smooth Scroll to #about / Page) */}
+              {/* 6. PORTFOLIO */}
+              <button 
+                type="button"
+                onClick={() => handleNavClick('portfolio', '/portfolio')}
+                onMouseEnter={() => prefetchRoute('portfolio')}
+                className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
+                  isNavActive('portfolio', '/portfolio') || isNavActive('projects', '/projects')
+                    ? 'text-brand-gold font-bold' 
+                    : 'text-stone-300 hover:text-brand-gold'
+                }`}
+              >
+                PORTFOLIO
+              </button>
+
+              {/* 7. REVIEWS */}
+              <button 
+                type="button"
+                onClick={() => handleNavClick('reviews', '/reviews')}
+                onMouseEnter={() => prefetchRoute('reviews')}
+                className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
+                  isNavActive('reviews', '/reviews') || location.hash === '#reviews'
+                    ? 'text-brand-gold font-bold' 
+                    : 'text-stone-300 hover:text-brand-gold'
+                }`}
+              >
+                REVIEWS
+              </button>
+
+              {/* 8. ABOUT US */}
               <button 
                 type="button"
                 onClick={() => handleNavClick('about', '/about')}
                 onMouseEnter={() => prefetchRoute('about')}
-                className={`text-[11px] xl:text-xs font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
+                className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
                   isNavActive('about', '/about')
                     ? 'text-brand-gold font-bold' 
                     : 'text-stone-300 hover:text-brand-gold'
@@ -400,12 +418,12 @@ export const Header: React.FC = () => {
                 ABOUT US
               </button>
 
-              {/* CONTACT US (Direct Nav Button - Smooth Scroll to #contact / Page) */}
+              {/* 9. CONTACT US */}
               <button 
                 type="button"
                 onClick={() => handleNavClick('contact', '/contact')}
                 onMouseEnter={() => prefetchRoute('contact')}
-                className={`text-[11px] xl:text-xs font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
+                className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center whitespace-nowrap ${
                   isNavActive('contact', '/contact') || location.pathname === '/contact-us'
                     ? 'text-brand-gold font-bold' 
                     : 'text-stone-300 hover:text-brand-gold'
@@ -595,39 +613,103 @@ export const Header: React.FC = () => {
                 </button>
               </div>
 
-              {/* 2. PRODUCTS Accordion */}
+              {/* 2. WHAT IS YOUR PROJECT Accordion */}
+              <div className="py-2 space-y-2">
+                <button 
+                  onClick={() => setMobileExpandedSection(mobileExpandedSection === 'projects' ? null : 'projects')}
+                  className="w-full flex items-center justify-between py-2 px-3 text-stone-200 hover:text-brand-gold cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Grid className="w-4 h-4 text-brand-gold" />
+                    <span>WHAT IS YOUR PROJECT</span>
+                  </span>
+                  <ChevronDown className={`w-4 h-4 transition-transform ${mobileExpandedSection === 'projects' ? 'rotate-180 text-brand-gold' : 'text-slate-500'}`} />
+                </button>
+
+                {mobileExpandedSection === 'projects' && (
+                  <div className="pl-6 space-y-1 font-sans text-xs normal-case border-l-2 border-brand-gold/40 my-2">
+                    <button 
+                      type="button"
+                      onClick={() => handleNavClick('what-is-your-project', '/what-is-your-project')} 
+                      className="block w-full text-left py-1 text-brand-gold font-bold font-heading uppercase text-[11px]"
+                    >
+                      ★ View All Project Categories →
+                    </button>
+                    {(categories || []).map((cat) => (
+                      <Link 
+                        key={cat.id} 
+                        to={`/what-is-your-project/${cat.slug}`} 
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="block py-1 text-slate-300 hover:text-brand-gold"
+                      >
+                        {cat.name}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 3. ITEMS Accordion */}
               <div className="py-2 space-y-2">
                 <button 
                   onClick={() => setMobileExpandedSection(mobileExpandedSection === 'products' ? null : 'products')}
                   className="w-full flex items-center justify-between py-2 px-3 text-stone-200 hover:text-brand-gold cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5">
-                    <Package className="w-4 h-4 text-brand-gold" />
-                    <span>PRODUCTS</span>
+                    <DoorClosed className="w-4 h-4 text-brand-gold" />
+                    <span>ITEMS</span>
                   </span>
                   <ChevronDown className={`w-4 h-4 transition-transform ${mobileExpandedSection === 'products' ? 'rotate-180 text-brand-gold' : 'text-slate-500'}`} />
                 </button>
 
                 {mobileExpandedSection === 'products' && (
                   <div className="pl-6 space-y-1 font-sans text-xs normal-case border-l-2 border-brand-gold/40 my-2">
-                    <button 
-                      type="button"
-                      onClick={() => handleNavClick('products', '/items')} 
-                      className="block w-full text-left py-1 text-brand-gold font-bold font-heading uppercase text-[11px]"
-                    >
-                      ★ All Products Catalog →
-                    </button>
-                    <Link to="/items?item=Main+Gates" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Main & Front Gates</Link>
-                    <Link to="/items?item=Doors" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Pivot & Steel Doors</Link>
-                    <Link to="/items?item=Windows" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Windows & Security Grills</Link>
-                    <Link to="/items?item=Balcony+Railing" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Balcony & Stair Railings</Link>
-                    <Link to="/items?item=Aluminum+%26+Glass+Partitions" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Aluminum & Glass Works</Link>
-                    <Link to="/items?item=Sheds+%26+Canopies" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Car Porch Sheds & Pergolas</Link>
+                    <Link to="/items" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-brand-gold font-bold font-heading uppercase text-[11px]">★ All Fabrication Items →</Link>
+                    <Link to="/items?item=Main+Gates" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Main &amp; Front Gates</Link>
+                    <Link to="/items?item=Doors" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Pivot &amp; Steel Doors</Link>
+                    <Link to="/items?item=Windows" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Windows &amp; Security Grills</Link>
+                    <Link to="/items?item=Balcony+Railing" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Balcony &amp; Stair Railings</Link>
+                    <Link to="/items?item=Aluminum+%26+Glass+Partitions" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Aluminum &amp; Glass Works</Link>
+                    <Link to="/items?item=Sheds+%26+Canopies" onClick={() => setMobileMenuOpen(false)} className="block py-1 text-slate-300 hover:text-brand-gold">Car Porch Sheds &amp; Pergolas</Link>
                   </div>
                 )}
               </div>
 
-              {/* 3. PORTFOLIO (Direct Nav Button to #portfolio / Page) */}
+              {/* 4. PRODUCTS */}
+              <div className="py-2">
+                <button 
+                  type="button"
+                  onClick={() => { setMobileMenuOpen(false); navigate('/products'); }}
+                  className={`w-full flex items-center justify-between py-2 px-3 rounded text-left ${
+                    isNavActive('products', '/products') ? 'bg-brand-navy text-brand-gold border border-brand-gold/40' : 'text-stone-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Package className="w-4 h-4 text-brand-gold" />
+                    <span>PRODUCTS</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-500" />
+                </button>
+              </div>
+
+              {/* 5. SERVICES */}
+              <div className="py-2">
+                <button 
+                  type="button"
+                  onClick={() => handleNavClick('services', '/services')}
+                  className={`w-full flex items-center justify-between py-2 px-3 rounded text-left ${
+                    isNavActive('services', '/services') ? 'bg-brand-navy text-brand-gold border border-brand-gold/40' : 'text-stone-200'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Cog className="w-4 h-4 text-brand-gold" />
+                    <span>SERVICES</span>
+                  </span>
+                  <ChevronRight className="w-4 h-4 text-slate-500" />
+                </button>
+              </div>
+
+              {/* 6. PORTFOLIO */}
               <div className="py-2">
                 <button 
                   type="button"
@@ -644,50 +726,7 @@ export const Header: React.FC = () => {
                 </button>
               </div>
 
-              {/* 4. PROJECTS Accordion (Project Categories) */}
-              <div className="py-2 space-y-2">
-                <button 
-                  onClick={() => setMobileExpandedSection(mobileExpandedSection === 'projects' ? null : 'projects')}
-                  className="w-full flex items-center justify-between py-2 px-3 text-stone-200 hover:text-brand-gold cursor-pointer"
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Grid className="w-4 h-4 text-brand-gold" />
-                    <span>PROJECTS (CATEGORIES)</span>
-                  </span>
-                  <ChevronDown className={`w-4 h-4 transition-transform ${mobileExpandedSection === 'projects' ? 'rotate-180 text-brand-gold' : 'text-slate-500'}`} />
-                </button>
-
-                {mobileExpandedSection === 'projects' && (
-                  <div className="pl-6 space-y-1 font-sans text-xs normal-case border-l-2 border-brand-gold/40 my-2">
-                    <button 
-                      type="button"
-                      onClick={() => handleNavClick('projects', '/categories')} 
-                      className="block w-full text-left py-1 text-brand-gold font-bold font-heading uppercase text-[11px]"
-                    >
-                      ★ View All Project Categories →
-                    </button>
-                    <Link 
-                      to="/projects" 
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="block py-1 text-amber-300 font-semibold"
-                    >
-                      ▸ Completed Project Sites & Gallery →
-                    </Link>
-                    {(categories || []).map((cat) => (
-                      <Link 
-                        key={cat.id} 
-                        to={`/categories/${cat.slug}`} 
-                        onClick={() => setMobileMenuOpen(false)}
-                        className="block py-1 text-slate-300 hover:text-brand-gold"
-                      >
-                        {cat.name}
-                      </Link>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* 5. REVIEWS */}
+              {/* 7. REVIEWS */}
               <div className="py-2">
                 <button 
                   type="button"
@@ -704,24 +743,7 @@ export const Header: React.FC = () => {
                 </button>
               </div>
 
-              {/* 6. SERVICES (Direct Nav) */}
-              <div className="py-2">
-                <button 
-                  type="button"
-                  onClick={() => handleNavClick('services', '/#services')}
-                  className={`w-full flex items-center justify-between py-2 px-3 rounded text-left ${
-                    isNavActive('services', '/services') ? 'bg-brand-navy text-brand-gold border border-brand-gold/40' : 'text-stone-200'
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <Cog className="w-4 h-4 text-brand-gold" />
-                    <span>SERVICES</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-500" />
-                </button>
-              </div>
-
-              {/* 7. ABOUT US (Direct Nav Button to #about / Page) */}
+              {/* 8. ABOUT US */}
               <div className="py-2">
                 <button 
                   type="button"
@@ -738,7 +760,7 @@ export const Header: React.FC = () => {
                 </button>
               </div>
 
-              {/* 8. CONTACT US (Direct Nav Button to #contact / Page) */}
+              {/* 9. CONTACT US */}
               <div className="py-2">
                 <button 
                   type="button"

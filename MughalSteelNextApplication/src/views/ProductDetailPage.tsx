@@ -146,13 +146,18 @@ export const ProductDetailPage: React.FC = () => {
     setValidationError(null);
   }, [slug]);
 
+  // Material Specification Tier State (4 Admin-editable Rate & Spec Sections)
+  const [selectedTierId, setSelectedTierId] = useState<string>('product-base');
+  const activeTier = pricingConfig.materialSpecTiers.find(t => t.id === selectedTierId) || null;
+
   // Sizing validation & dynamic calculations
   const validatedWidth = width > 0 ? width : 1;
   const validatedHeight = height > 0 ? height : 1;
   const validatedQty = quantity > 0 ? quantity : 1;
 
   const area = parseFloat((validatedWidth * validatedHeight).toFixed(2));
-  const rate = product.pricePerSqFt || 2500;
+  const baseProductRate = product.pricePerSqFt || 2500;
+  const rate = activeTier ? activeTier.referenceRatePerSqFt : baseProductRate;
   const totalArea = parseFloat((area * validatedQty).toFixed(2));
   const baseEstimatedTotal = Math.round(totalArea * rate);
   const motorAutomationPct = pricingConfig.motorAutomationPercent;
@@ -572,6 +577,57 @@ export const ProductDetailPage: React.FC = () => {
                   <span className="font-bold text-stone-200">{product.application}</span>
                 </div>
               )}
+            </div>
+
+            {/* 4 MATERIAL SPECIFICATION & RATE TIERS (ADMIN EDITABLE) */}
+            <div className="p-4 bg-[#0A101C] border border-brand-light/60 rounded-lg space-y-3 shadow-lg">
+              <div className="flex items-center justify-between border-b border-brand-light/30 pb-2">
+                <h3 className="font-heading font-black text-xs uppercase tracking-wider text-stone-100">
+                  Material Specification &amp; Rate Options
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setSelectedTierId('product-base')}
+                  className={`px-2.5 py-1 rounded text-[10px] font-mono font-bold border transition cursor-pointer ${
+                    selectedTierId === 'product-base'
+                      ? 'bg-brand-gold text-brand-dark border-brand-gold'
+                      : 'bg-black/50 text-slate-300 border-brand-light/50 hover:border-brand-gold'
+                  }`}
+                >
+                  Standard ({formatPrice(baseProductRate)}/sq.ft)
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {pricingConfig.materialSpecTiers.map((tier) => {
+                  const isSel = selectedTierId === tier.id;
+                  return (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      onClick={() => setSelectedTierId(tier.id)}
+                      className={`p-3 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                        isSel
+                          ? 'bg-brand-gold/15 border-brand-gold ring-1 ring-brand-gold shadow-md'
+                          : 'bg-[#060B14] border-brand-light/40 hover:border-brand-gold/60'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span className={`text-[11px] font-bold leading-snug ${isSel ? 'text-brand-gold' : 'text-stone-100'}`}>
+                          {tier.title}
+                        </span>
+                        {isSel && <CheckCircle2 className="w-4 h-4 text-brand-gold shrink-0" />}
+                      </div>
+                      <span className="text-[10px] text-slate-400">{tier.finishing}</span>
+                      <div className="flex items-center justify-between pt-1 border-t border-brand-light/20 text-[10px] font-mono">
+                        <span className="text-slate-400">{tier.gauge}</span>
+                        <span className="text-brand-gold font-black">
+                          Rs. {tier.referenceRatePerSqFt.toLocaleString()} / sq.ft
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* SIZE & PRICE CALCULATOR */}

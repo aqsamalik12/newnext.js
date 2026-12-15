@@ -17,7 +17,6 @@ import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 import { CountUp } from '../components/common/CountUp';
 import { getGoogleMapsEmbedUrl, getGoogleMapsDirectionsUrl } from '../utils/mapsHelper';
 import { LeadershipSection } from '../components/common/LeadershipSection';
-import { AddToCartSection } from '../components/home/AddToCartSection';
 import { useCart } from '../context/CartContext';
 import { ShoppingBag } from 'lucide-react';
 
@@ -836,7 +835,7 @@ export const HomePage: React.FC = () => {
                   </h1>
                 </div>
 
-                {/* All remaining text is small as requested ("اس کے بعد باقی سارا چھوٹا لکھنا ہے") */}
+                {/* Concise supporting subtext */}
                 <div className="space-y-1 pt-0.5">
                   <p className="text-[10px] sm:text-[11px] font-heading font-bold text-brand-gold uppercase tracking-wider drop-shadow">
                     COMPLETE RESIDENTIAL FABRICATION PROJECT
@@ -1028,14 +1027,13 @@ export const HomePage: React.FC = () => {
       </div>
 
       {/* ======================================================== */}
-      {/* 2. PRODUCTS SECTION: FRONT GATES & MODERN HOME ITEMS     */}
+      {/* 2. WHAT IS YOUR PROJECT? (CATEGORIES ONLY)               */}
       {/* ======================================================== */}
-      <section id="products" className="cv-auto scroll-mt-24 w-full bg-brand-dark border-b border-brand-light/40 py-16 md:py-24">
+      <section id="what-is-your-project" className="cv-auto scroll-mt-24 w-full bg-brand-dark border-b border-brand-light/40 py-16 md:py-24 relative">
+        <div id="products" className="absolute -top-24 left-0 pointer-events-none" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
           
-          {/* ======================================================== */}
-          {/* INTERACTIVE "WHAT IS YOUR PROJECT?" SHOWCASE             */}
-          {/* ======================================================== */}
+          {/* INTERACTIVE "WHAT IS YOUR PROJECT?" CATEGORIES ONLY */}
           <div className="bg-gradient-to-b from-brand-navy/90 to-[#070D18] border border-brand-gold/40 rounded-2xl p-6 sm:p-8 space-y-6 shadow-2xl relative overflow-hidden">
             <div className="absolute -top-24 -right-24 w-72 h-72 bg-brand-gold/10 rounded-full blur-3xl pointer-events-none" />
             
@@ -1043,7 +1041,7 @@ export const HomePage: React.FC = () => {
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-heading font-black uppercase tracking-widest rounded-full shadow-sm">
                   <Sparkles className="w-3 h-3 text-brand-gold animate-pulse" />
-                  <span>Real Site Execution &amp; Live Projects</span>
+                  <span>Project Categories</span>
                 </div>
                 <h3 className="text-2xl sm:text-3xl lg:text-4xl font-heading font-black text-stone-100 uppercase tracking-wider flex flex-wrap items-center gap-2">
                   <span>WHAT IS</span>
@@ -1052,63 +1050,38 @@ export const HomePage: React.FC = () => {
                   </span>
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-300 font-sans max-w-2xl">
-                  Explore certified structural steel fabrications, CNC laser cut gates, boundary grills, and live site execution across Pakistan.
+                  Select your project category below to explore tailored architectural steelwork across Pakistan.
                 </p>
               </div>
 
               <div className="flex items-center gap-3">
-                {whatIsYourProjectCategory !== 'All' && (
-                  <button
-                    type="button"
-                    onClick={() => setWhatIsYourProjectCategory('All')}
-                    className="text-xs font-heading font-bold text-slate-300 hover:text-brand-gold px-3 py-1.5 rounded-lg bg-black/60 border border-brand-light/50 transition cursor-pointer"
-                  >
-                    Show All
-                  </button>
-                )}
-                <Link to="/portfolio" className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1">
-                  <span>View Portfolio</span>
+                <Link to="/what-is-your-project" className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1">
+                  <span>Explore All Categories</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
               </div>
             </div>
 
-            {/* 10 Standard Fabrication Categories Selector Grid with Admin-Uploaded Images */}
+            {/* Categories Selector Grid Only */}
             <div className="space-y-3 pt-1">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-heading font-black uppercase tracking-wider text-brand-gold flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-brand-gold animate-pulse" />
                   <span>Choose Your Project Category ({whatIsYourProject.length} Categories Available):</span>
                 </span>
-                {whatIsYourProjectCategory !== 'All' && (
-                  <button
-                    type="button"
-                    onClick={() => setWhatIsYourProjectCategory('All')}
-                    className="text-[11px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-500/40 px-2.5 py-0.5 rounded hover:bg-emerald-900/40 transition cursor-pointer flex items-center gap-1"
-                  >
-                    <span>Selected: <strong>{whatIsYourProjectCategory}</strong></span>
-                    <span className="text-stone-400 hover:text-white ml-1">✕ Reset</span>
-                  </button>
-                )}
               </div>
 
-              {/* Category Grid with Admin Images */}
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3">
                 {whatIsYourProject.map((item) => {
-                  const isActive = whatIsYourProjectCategory.toLowerCase() === item.category.toLowerCase();
+                  const subCount = item.subcategories?.length || 0;
                   const designsCount = item.designs?.length || item.itemsCount || 0;
                   const catSlug = item.slug || encodeURIComponent(item.category);
                   return (
                     <Link
                       key={`wip-cat-${item.id || item.category}`}
                       to={`/what-is-your-project/${catSlug}`}
-                      className={`group rounded-xl border text-left transition-all duration-300 cursor-pointer flex flex-col justify-between relative overflow-hidden card-interactive ${
-                        isActive
-                          ? 'bg-gradient-to-b from-[#14233D] to-[#0A1322] border-brand-gold shadow-[0_0_20px_rgba(204,160,75,0.4)] ring-2 ring-brand-gold scale-[1.02]'
-                          : 'bg-[#0B1322]/90 hover:bg-[#101B30] border-slate-700/60 text-stone-200 hover:border-brand-gold/80'
-                      }`}
+                      className="group rounded-xl border text-left transition-all duration-300 cursor-pointer flex flex-col justify-between relative overflow-hidden card-interactive bg-[#0B1322]/90 hover:bg-[#101B30] border-slate-700/60 text-stone-200 hover:border-brand-gold/80"
                     >
-                      {/* Category Image Box */}
                       <div className="relative aspect-[16/10] w-full overflow-hidden bg-black/80">
                         <img 
                           src={item.image || FALLBACK_IMAGE_URL} 
@@ -1120,19 +1093,11 @@ export const HomePage: React.FC = () => {
                         <div className="absolute inset-0 bg-gradient-to-t from-[#0B1322] via-[#0B1322]/30 to-transparent" />
                         <div className="absolute top-1.5 right-1.5">
                           <span className="font-mono text-[9px] font-black px-1.5 py-0.5 rounded bg-black/80 text-brand-gold border border-brand-gold/40 shadow">
-                            {designsCount} Designs
+                            {subCount > 0 ? `${subCount} Subcategories` : `${designsCount} Designs`}
                           </span>
                         </div>
-                        {isActive && (
-                          <div className="absolute top-1.5 left-1.5">
-                            <span className="text-[9px] font-mono font-bold bg-brand-gold text-brand-dark px-1.5 py-0.2 rounded shadow">
-                              ACTIVE
-                            </span>
-                          </div>
-                        )}
                       </div>
 
-                      {/* Title & Info */}
                       <div className="p-3 space-y-1 flex-1 flex flex-col justify-between">
                         <div>
                           <div className="flex items-center justify-between gap-1">
@@ -1141,16 +1106,13 @@ export const HomePage: React.FC = () => {
                             </h4>
                             <ArrowRight className="w-3.5 h-3.5 text-brand-gold shrink-0 transition-transform group-hover:translate-x-0.5" />
                           </div>
-                          <p className="text-[10px] text-slate-400 line-clamp-1 font-sans mt-0.5">
-                            {item.tagline}
+                          <p className="text-[10px] text-slate-400 line-clamp-2 font-sans mt-0.5">
+                            {item.tagline || item.description}
                           </p>
                         </div>
                         <div className="mt-2 pt-1.5 border-t border-slate-700/60 flex items-center justify-between text-[10px]">
-                          <span className="font-mono font-bold text-brand-gold">
-                            {item.primaryItem || 'Main Gates'}
-                          </span>
-                          <span className="text-slate-400 font-sans truncate text-right text-[9px]">
-                            Explore Subcategories →
+                          <span className="text-brand-gold font-mono font-bold text-[9px] uppercase">
+                            Explore Category →
                           </span>
                         </div>
                       </div>
@@ -1159,705 +1121,10 @@ export const HomePage: React.FC = () => {
                 })}
               </div>
             </div>
-
-            {/* Designs Showcase for Selected Category */}
-            {(() => {
-              const selectedCatObj = whatIsYourProjectCategory !== 'All'
-                ? whatIsYourProject.find(w => w.category.toLowerCase() === whatIsYourProjectCategory.toLowerCase())
-                : null;
-
-              // Helper to resolve associated product
-              const getMatchedProduct = (design: any, categoryName: string) => {
-                if (design.associatedProductId) {
-                  const match = products.find(p => 
-                    p.id === design.associatedProductId || 
-                    p.slug === design.associatedProductId ||
-                    p.productCode === design.associatedProductId
-                  );
-                  if (match) return match;
-                }
-                if (design.associatedProductCode) {
-                  const match = products.find(p => 
-                    p.productCode.toLowerCase() === design.associatedProductCode.toLowerCase()
-                  );
-                  if (match) return match;
-                }
-                const matchCat = products.find(p => 
-                  p.category.toLowerCase().includes(categoryName.toLowerCase()) &&
-                  (design.itemType ? p.item.toLowerCase() === design.itemType.toLowerCase() : true)
-                );
-                return matchCat || products.find(p => p.category.toLowerCase().includes(categoryName.toLowerCase())) || products[0];
-              };
-
-              // If a category is selected, show its designs
-              if (selectedCatObj) {
-                const designs = selectedCatObj.designs || [];
-                return (
-                  <div className="space-y-5 pt-2">
-                    {/* Category Selected Header Banner */}
-                    <div className="bg-[#09101E] border border-brand-gold/40 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-heading font-black uppercase text-brand-gold">
-                            Category: {selectedCatObj.category}
-                          </span>
-                          <span className="text-[10px] font-mono bg-brand-gold/20 text-brand-gold px-2 py-0.2 rounded border border-brand-gold/40">
-                            {designs.length} Designs Available
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-300">
-                          {selectedCatObj.description || selectedCatObj.tagline}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setWhatIsYourProjectCategory('All')}
-                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white/5 hover:bg-white/10 text-stone-200 border border-slate-700/60 transition cursor-pointer flex items-center gap-1"
-                        >
-                          <span>← Back to Categories</span>
-                        </button>
-                        <Link
-                          to={`/what-is-your-project/${encodeURIComponent(selectedCatObj.category)}`}
-                          className="px-3 py-1.5 rounded-lg text-xs font-bold bg-brand-gold text-brand-dark hover:brightness-110 transition flex items-center gap-1"
-                        >
-                          <span>Full Collection View</span>
-                          <ArrowRight className="w-3.5 h-3.5" />
-                        </Link>
-                      </div>
-                    </div>
-
-                    {/* Designs Grid */}
-                    {designs.length === 0 ? (
-                      <div className="p-8 bg-[#070D18] border border-brand-light/40 rounded-xl text-center space-y-3">
-                        <p className="text-xs text-slate-400">
-                          No designs uploaded yet for {selectedCatObj.category}. Please check our full catalog or contact us for custom fabrication.
-                        </p>
-                        <Link to="/products" className="btn-gold text-xs py-2 px-4 font-bold inline-block">
-                          Browse All Products
-                        </Link>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-                        {designs.map((design) => {
-                          const matchedProduct = getMatchedProduct(design, selectedCatObj.category);
-                          const rate = design.pricePerSqFt || matchedProduct?.pricePerSqFt || 2500;
-                          const productSlug = matchedProduct?.slug || matchedProduct?.id || 'prod-mfg-g001';
-                          const productCode = design.associatedProductCode || matchedProduct?.productCode || 'MFG-001';
-
-                          return (
-                            <div
-                              key={`wip-des-${design.id}`}
-                              className="group bg-[#060A12] border border-brand-light/60 hover:border-brand-gold rounded-xl overflow-hidden transition-all duration-300 shadow-xl flex flex-col justify-between card-interactive"
-                            >
-                              {/* Image Box */}
-                              <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                                <img
-                                  src={design.image || matchedProduct?.images?.[0] || FALLBACK_IMAGE_URL}
-                                  alt={design.title}
-                                  loading="lazy"
-                                  onError={handleImageError}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                                />
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-
-                                <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1">
-                                  <span className="text-[10px] font-mono font-bold bg-black/80 text-brand-gold border border-brand-gold/40 px-2 py-0.5 rounded shadow">
-                                    {design.itemType || selectedCatObj.primaryItem || 'Fabrication'}
-                                  </span>
-                                  <span className="text-[10px] font-mono bg-emerald-950/80 text-emerald-400 border border-emerald-500/40 px-2 py-0.5 rounded shadow">
-                                    Code: {productCode}
-                                  </span>
-                                </div>
-
-                                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between text-stone-200">
-                                  <span className="text-xs font-mono font-black text-brand-gold bg-black/70 px-2 py-0.5 rounded border border-brand-gold/30">
-                                    {formatPrice(rate)} / sq.ft
-                                  </span>
-                                  <Link
-                                    to={`/try-at-home?from=what-is-your-project&category=${encodeURIComponent(selectedCatObj.category)}&subcategory=${encodeURIComponent(design.subcategory || 'Designs')}&designId=${encodeURIComponent(design.id)}`}
-                                    className="text-[10px] font-bold text-stone-300 hover:text-brand-gold bg-black/70 px-2 py-0.5 rounded border border-white/20 flex items-center gap-1"
-                                    title="Try on house photo"
-                                  >
-                                    <Eye className="w-3 h-3 text-brand-gold" />
-                                    <span>Try at Home</span>
-                                  </Link>
-                                </div>
-                              </div>
-
-                              {/* Body */}
-                              <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                                <div className="space-y-1.5">
-                                  <h4 className="font-heading font-black text-sm text-stone-100 group-hover:text-brand-gold transition-colors uppercase leading-snug line-clamp-1">
-                                    {design.title}
-                                  </h4>
-                                  <p className="text-[11px] text-slate-400 font-sans line-clamp-2 leading-relaxed">
-                                    {design.description || `${selectedCatObj.category} architectural design with certified steel framing.`}
-                                  </p>
-
-                                  {/* Specs */}
-                                  <div className="bg-black/60 border border-brand-light/40 p-2.5 rounded-lg space-y-1 text-[11px] font-mono">
-                                    {(design.gaugeSpec || selectedCatObj.gaugeSpec) && (
-                                      <div className="flex items-start justify-between text-stone-300 text-[10px]">
-                                        <span className="text-brand-gold">Steel Gauge:</span>
-                                        <span className="text-slate-300 truncate max-w-[65%]">
-                                          {design.gaugeSpec || selectedCatObj.gaugeSpec}
-                                        </span>
-                                      </div>
-                                    )}
-                                    {(design.finishSpec || selectedCatObj.finishSpec) && (
-                                      <div className="flex items-start justify-between text-stone-300 text-[10px]">
-                                        <span className="text-brand-gold">Finishing:</span>
-                                        <span className="text-slate-300 truncate max-w-[65%]">
-                                          {design.finishSpec || selectedCatObj.finishSpec}
-                                        </span>
-                                      </div>
-                                    )}
-                                  </div>
-                                </div>
-
-                                {/* Order & Collection Action Buttons */}
-                                <div className="pt-2 border-t border-brand-light/40 space-y-2">
-                                  {/* Quick Add to Cart Button */}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleWipQuickAddToCart(e, design, selectedCatObj.category, matchedProduct)}
-                                    className={`w-full py-2.5 px-3 text-xs font-heading font-black uppercase tracking-wider rounded transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95 ${
-                                      quickAddedId === design.id 
-                                        ? 'bg-emerald-600 text-white border border-emerald-400 shadow-emerald-900/30' 
-                                        : 'bg-gradient-to-r from-amber-400 via-brand-gold to-amber-500 hover:from-amber-300 hover:to-amber-400 text-brand-dark border border-amber-300 shadow-[0_0_12px_rgba(212,175,55,0.25)]'
-                                    }`}
-                                  >
-                                    {quickAddedId === design.id ? (
-                                      <>
-                                        <Check className="w-4 h-4 text-white animate-bounce" />
-                                        <span>Added to Cart!</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <ShoppingBag className="w-4 h-4" />
-                                        <span>Add to Cart</span>
-                                      </>
-                                    )}
-                                  </button>
-
-                                  <Link
-                                    to={`/what-is-your-project/${encodeURIComponent(selectedCatObj.category)}/${encodeURIComponent(design.subcategory || 'Designs')}/${encodeURIComponent(design.id)}`}
-                                    className="btn-navy text-xs py-2 px-3 font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 w-full shadow border border-brand-gold/30 hover:border-brand-gold hover:text-brand-gold transition"
-                                  >
-                                    <Calculator className="w-3.5 h-3.5 text-brand-gold" />
-                                    <span>Size &amp; Price Calculator</span>
-                                    <ArrowRight className="w-3.5 h-3.5" />
-                                  </Link>
-
-                                  <div className="grid grid-cols-2 gap-2">
-                                    <Link
-                                      to={`/what-is-your-project/${encodeURIComponent(selectedCatObj.category)}/${encodeURIComponent(design.subcategory || 'Designs')}`}
-                                      className="btn-navy text-[10px] py-1.5 px-2 font-bold uppercase text-center flex items-center justify-center gap-1"
-                                      title="View subcategory collection"
-                                    >
-                                      <Layers className="w-3 h-3 text-brand-gold" />
-                                      <span>Collection</span>
-                                    </Link>
-
-                                    <a
-                                      href={getWhatsAppUrl(`*MUGHAL STEEL — NEW PROJECT INQUIRY*\nCategory: ${selectedCatObj.category}\nSubcategory: ${design.subcategory || 'Fabrication'}\nDesign: ${design.title}\nProduct Code: ${productCode}\nEstimated Rate: Rs. ${rate.toLocaleString()} / sq.ft\nImage: ${design.image}\n\nHello Mughal Steel, I want to inquire about this project design directly.`)}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="btn-whatsapp text-[10px] py-1.5 px-2 font-bold uppercase text-center flex items-center justify-center gap-1"
-                                    >
-                                      <MessageCircle className="w-3 h-3" />
-                                      <span>WhatsApp</span>
-                                    </a>
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
-              // When "All" is active, display category showcase cards with direct access to designs
-              return (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-                  {whatIsYourProject.map((proj) => {
-                    const firstDesign = proj.designs?.[0];
-                    const matchedProduct = getMatchedProduct(firstDesign || {}, proj.category);
-                    const rate = firstDesign?.pricePerSqFt || matchedProduct?.pricePerSqFt || 2500;
-                    const productSlug = matchedProduct?.slug || matchedProduct?.id || 'prod-mfg-g001';
-                    const designsCount = proj.designs?.length || proj.itemsCount || 0;
-
-                    return (
-                      <div 
-                        key={`wip-card-${proj.id}`}
-                        className="group bg-[#060A12] border border-brand-light/60 hover:border-brand-gold rounded-xl overflow-hidden transition-all duration-300 shadow-xl flex flex-col justify-between card-interactive"
-                      >
-                        {/* Project Image Header with Category Tag */}
-                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                          <img 
-                            src={proj.image || FALLBACK_IMAGE_URL} 
-                            alt={proj.title} 
-                            loading="lazy"
-                            onError={handleImageError}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" 
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                          
-                          {/* Location & Category Tag */}
-                          <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between text-stone-200">
-                            <span className="text-[11px] font-mono font-bold text-brand-gold flex items-center gap-1 drop-shadow">
-                              <MapPin className="w-3.5 h-3.5" />
-                              <span>{proj.location || 'Twin Cities'}</span>
-                            </span>
-                            <span className="text-[10px] font-mono bg-black/80 text-brand-gold px-2 py-0.5 rounded border border-brand-gold/30">
-                              {designsCount} Designs
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Content Body */}
-                        <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between">
-                              <span className="text-[10px] font-mono text-emerald-400 uppercase font-bold">
-                                {proj.category}
-                              </span>
-                              <span className="text-[10px] font-mono text-brand-gold">
-                                Rate: {formatPrice(rate)}/sq.ft
-                              </span>
-                            </div>
-
-                            <h4 className="font-heading font-black text-sm text-stone-100 group-hover:text-brand-gold transition-colors uppercase leading-snug line-clamp-1">
-                              {proj.title}
-                            </h4>
-                            
-                            {/* Specs Box */}
-                            <div className="bg-black/60 border border-brand-light/40 p-2.5 rounded-lg space-y-1 text-[11px] font-sans">
-                              {proj.gaugeSpec && (
-                                <div className="flex items-start gap-1 text-stone-200">
-                                  <strong className="text-brand-gold shrink-0">Steel Gauge:</strong>
-                                  <span className="text-slate-300 truncate">{proj.gaugeSpec}</span>
-                                </div>
-                              )}
-                              {proj.finishSpec && (
-                                <div className="flex items-start gap-1 text-stone-200">
-                                  <strong className="text-brand-gold shrink-0">Finishing:</strong>
-                                  <span className="text-slate-300 truncate">{proj.finishSpec}</span>
-                                </div>
-                              )}
-                              {firstDesign && (
-                                <div className="flex items-start gap-1 text-stone-200">
-                                  <strong className="text-brand-gold shrink-0">Featured:</strong>
-                                  <span className="text-slate-300 truncate">{firstDesign.title}</span>
-                                </div>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Action Buttons: Direct Category Drill-down & Quick Add */}
-                          <div className="pt-2 border-t border-brand-light/40 space-y-2">
-                            {firstDesign && (
-                              <button
-                                type="button"
-                                onClick={(e) => handleWipQuickAddToCart(e, firstDesign, proj.category, matchedProduct)}
-                                className={`w-full py-2.5 px-3 text-xs font-heading font-black uppercase tracking-wider rounded transition-all duration-300 flex items-center justify-center gap-2 cursor-pointer shadow-md active:scale-95 ${
-                                  quickAddedId === firstDesign.id 
-                                    ? 'bg-emerald-600 text-white border border-emerald-400 shadow-emerald-900/30' 
-                                    : 'bg-gradient-to-r from-amber-400 via-brand-gold to-amber-500 hover:from-amber-300 hover:to-amber-400 text-brand-dark border border-amber-300 shadow-[0_0_12px_rgba(212,175,55,0.25)]'
-                                }`}
-                              >
-                                {quickAddedId === firstDesign.id ? (
-                                  <>
-                                    <Check className="w-4 h-4 text-white animate-bounce" />
-                                    <span>Added to Cart!</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <ShoppingBag className="w-4 h-4" />
-                                    <span>Add to Cart</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => handleSelectWhatIsYourProjectCategory(proj.category)}
-                              className="btn-navy text-xs py-2 px-3 font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 w-full shadow cursor-pointer border border-brand-gold/30 hover:border-brand-gold hover:text-brand-gold transition"
-                            >
-                              <span>View All {designsCount} Designs</span>
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-
-                            <div className="grid grid-cols-2 gap-2">
-                              <Link
-                                to={`/product/${productSlug}`}
-                                className="btn-navy text-[10px] py-1.5 px-2 font-bold uppercase text-center flex items-center justify-center gap-1"
-                              >
-                                <Calculator className="w-3 h-3 text-brand-gold" />
-                                <span>Calculator</span>
-                              </Link>
-
-                              <a
-                                href={getWhatsAppUrl(`*WHAT IS YOUR PROJECT INQUIRY*\nI am interested in category: ${proj.category} (${proj.title}).\nPlease share technical catalog and price quotation.`)}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn-whatsapp text-[10px] py-1.5 px-2 font-bold uppercase text-center flex items-center justify-center gap-1"
-                              >
-                                <MessageCircle className="w-3 h-3" />
-                                <span>Inquire</span>
-                              </a>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
-          </div>
-
-          {/* Section Header with Slider Navigation Controls */}
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-brand-light/40 pb-4">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 px-2.5 py-0.5 bg-brand-gold/10 border border-brand-gold/30 text-brand-gold text-[10px] font-heading font-black uppercase tracking-widest rounded">
-                <span>Certified Gauges &amp; CNC Laser Work</span>
-              </div>
-              <h2 className="text-2xl sm:text-4xl font-heading font-black text-stone-100 uppercase tracking-wider flex flex-wrap items-center gap-2">
-                <span>FRONT GATES &amp;</span>
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-gold via-amber-200 to-brand-gold drop-shadow">
-                  CUSTOM FABRICATIONS
-                </span>
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-300 font-sans">
-                Precision CNC laser-cut sheets, heavy structural pipes, and imported roller automation options.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0">
-              {/* Previous / Next Arrow Controls */}
-              <div className="flex items-center gap-1.5">
-                <button 
-                  onClick={() => scrollProducts('left')} 
-                  aria-label="Previous products"
-                  className="p-2 rounded-full border border-brand-gold/40 bg-brand-navy hover:bg-brand-gold hover:text-brand-dark text-brand-gold transition-all duration-300 shadow-md cursor-pointer active:scale-95"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button 
-                  onClick={() => scrollProducts('right')} 
-                  aria-label="Next products"
-                  className="p-2 rounded-full border border-brand-gold/40 bg-brand-navy hover:bg-brand-gold hover:text-brand-dark text-brand-gold transition-all duration-300 shadow-md cursor-pointer active:scale-95"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-
-              <Link to="/items" className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1">
-                <span>View All Products</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-          </div>
-
-          {/* Product Cards Interactive Horizontal Slider */}
-          <div 
-            ref={productsSliderRef}
-            onScroll={checkProductScroll}
-            className="flex gap-6 overflow-x-auto pb-4 pt-1 slider-snap scroll-smooth no-scrollbar"
-          >
-            {(() => {
-              const filteredProds = selectedProjectType === 'all'
-                ? products
-                : products.filter(p => {
-                    const catMap: Record<string, string> = {
-                      modern: 'Modern Home',
-                      classical: 'Classical Home',
-                      commercial: 'Commercial',
-                      farm: 'Farm',
-                      'aluminum-glass': 'Aluminum & Glass'
-                    };
-                    const targetCat = catMap[selectedProjectType];
-                    if (!targetCat) return true;
-                    return (p.category && p.category.toLowerCase().includes(targetCat.toLowerCase())) ||
-                           (p.name && p.name.toLowerCase().includes(targetCat.toLowerCase()));
-                  });
-              const prodsToRender = (filteredProds.length > 0 ? filteredProds : products).slice(0, 14);
-
-              return prodsToRender.map((prod) => (
-              <div 
-                key={prod.id} 
-                className="w-[280px] sm:w-[310px] md:w-[320px] shrink-0 group bg-brand-navy border border-brand-light/60 rounded-lg overflow-hidden hover:border-brand-gold transition-all duration-300 flex flex-col justify-between shadow-xl card-interactive"
-              >
-                <Link to={`/product/${prod.slug}`} className="relative aspect-[4/3] w-full overflow-hidden bg-black block">
-                  <img 
-                    src={prod.images?.[0] || prod.frontImage || FALLBACK_IMAGE_URL} 
-                    alt={prod.name} 
-                    loading="lazy"
-                    decoding="async"
-                    onError={handleImageError}
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
-                  />
-                  <div className="absolute top-2.5 left-2.5 bg-black/80 text-brand-gold text-[10px] font-mono font-bold px-2 py-0.5 rounded border border-brand-gold/40 shadow badge-pulse-loop">
-                    {prod.productCode}
-                  </div>
-                </Link>
-
-                <div className="p-4 space-y-3 flex-1 flex flex-col justify-between">
-                  <div className="space-y-1">
-                    <span className="text-[10px] font-mono text-slate-400 uppercase block">
-                      {prod.category} • {prod.item}
-                    </span>
-                    <Link to={`/product/${prod.slug}`}>
-                      <h3 className="font-heading font-bold text-xs sm:text-sm text-stone-100 group-hover:text-brand-gold transition-colors line-clamp-1 uppercase">
-                        {prod.name}
-                      </h3>
-                    </Link>
-                  </div>
-
-                  <div className="pt-2 border-t border-brand-light/40 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] text-slate-400">Rate:</span>
-                      <span className="text-xs font-mono font-bold text-brand-gold product-price-loop">
-                        {formatPrice(prod.pricePerSqFt || 2500)} / sq.ft
-                      </span>
-                    </div>
-
-                    {/* Quick Add to Cart Button */}
-                    <button
-                      type="button"
-                      onClick={() => handleSliderQuickAdd(prod)}
-                      className={`w-full py-2 px-3 text-[11px] font-heading font-black uppercase tracking-wider rounded transition-all duration-300 flex items-center justify-center gap-1.5 cursor-pointer shadow-md active:scale-95 ${
-                        quickAddedId === prod.id
-                          ? 'bg-emerald-600 text-white border border-emerald-400 shadow-emerald-900/30'
-                          : 'bg-gradient-to-r from-amber-400 via-brand-gold to-amber-500 hover:from-amber-300 hover:to-amber-400 text-brand-dark border border-amber-300 shadow-[0_0_12px_rgba(212,175,55,0.25)]'
-                      }`}
-                    >
-                      {quickAddedId === prod.id ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-white animate-bounce" />
-                          <span>Added to Cart!</span>
-                        </>
-                      ) : (
-                        <>
-                          <ShoppingBag className="w-3.5 h-3.5" />
-                          <span>Add to Cart</span>
-                        </>
-                      )}
-                    </button>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <Link to={`/product/${prod.slug}`} className="btn-gold btn-shimmer text-[10px] py-2 text-center justify-center font-bold">
-                        <span>Details</span>
-                      </Link>
-                      <Link to={`/try-at-home?product=${prod.productCode}`} className="btn-outline text-[10px] py-2 text-center justify-center font-bold">
-                        <span>Try on Photo</span>
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ));
-            })()}
           </div>
 
         </div>
       </section>
-
-      {/* ======================================================== */}
-      {/* 2.5 DEDICATED DIRECT SHOPPING & FABRICATION CART SECTION */}
-      {/* ======================================================== */}
-      <AddToCartSection />
-
-      {/* ======================================================== */}
-      {/* 3. INTERACTIVE ELEVATION STUDIO: TEST GATES & DOORS      */}
-      {/* Placed Immediately After Products (3rd Position)        */}
-      {/* ======================================================== */}
-      <section id="try-at-home-section" className="cv-auto scroll-mt-24 w-full bg-brand-dark border-b border-brand-light/40 py-16 md:py-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-gradient-to-r from-[#0B1320] via-brand-navy to-[#0B1320] border border-brand-gold/50 rounded-2xl p-6 sm:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center shadow-2xl relative overflow-hidden">
-            <div className="absolute -top-24 -right-24 w-72 h-72 bg-brand-gold/10 rounded-full blur-3xl pointer-events-none" />
-            
-            <div className="lg:col-span-8 space-y-4 relative z-10">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-brand-gold/20 text-brand-gold text-[10px] font-heading font-black uppercase tracking-widest rounded border border-brand-gold/40 shadow-sm">
-                <Sparkles className="w-3.5 h-3.5 text-brand-gold animate-pulse" />
-                <span>Interactive Elevation Studio • 3D House Preview</span>
-              </span>
-              <h3 className="text-2xl sm:text-4xl font-heading font-black text-stone-100 uppercase tracking-wider">
-                <span>TEST GATES &amp; DOORS ON</span>{' '}
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-gold via-amber-200 to-brand-gold drop-shadow">
-                  YOUR HOUSE PHOTO
-                </span>
-              </h3>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-sans max-w-2xl">
-                Upload your house elevation picture, overlay any gate or door model, adjust scaling and perspective, and get instant square footage pricing directly on WhatsApp.
-              </p>
-              <div className="pt-2 flex flex-wrap items-center gap-3">
-                <Link to="/try-at-home" className="btn-gold text-xs py-3.5 px-7 inline-flex items-center gap-2 shadow-lg hover:shadow-[0_0_25px_rgba(204,160,75,0.4)] uppercase font-bold tracking-wider rounded-lg transition-transform hover:-translate-y-0.5 active:translate-y-0">
-                  <Eye className="w-4 h-4" />
-                  <span>Launch Live Elevation Studio</span>
-                </Link>
-                <a
-                  href={getWhatsAppUrl('Hello Mughal Steel, I would like guidance on using the Virtual Try-On tool with my house photo.')}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-outline text-xs py-3.5 px-6 inline-flex items-center gap-2 uppercase font-bold tracking-wider rounded-lg"
-                >
-                  <MessageCircle className="w-4 h-4 text-brand-gold" />
-                  <span>Need Help With Elevation?</span>
-                </a>
-              </div>
-            </div>
-
-            <div className="lg:col-span-4 relative z-10">
-              <div className="relative rounded-xl overflow-hidden border border-brand-gold/50 aspect-video shadow-2xl group">
-                <img 
-                  src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=600&q=80" 
-                  alt="Live visualizer tool" 
-                  loading="lazy"
-                  decoding="async"
-                  onError={handleImageError}
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" 
-                />
-                <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-colors flex items-center justify-center">
-                  <Link to="/try-at-home" className="btn-gold text-[11px] py-2 px-4 font-bold uppercase tracking-wider shadow-lg flex items-center gap-1.5">
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Open Studio</span>
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* 16 MODERN HOME FABRICATION ITEMS (CONTINUOUS GLIDING)    */}
-      {/* Placed Immediately After Elevation Studio As Requested   */}
-      {/* ======================================================== */}
-      <section className="cv-auto scroll-mt-24 w-full bg-brand-dark border-b border-brand-light/40 py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-brand-light/40 pb-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-[10px] font-mono font-bold text-brand-gold uppercase tracking-widest bg-brand-gold/10 px-2.5 py-0.5 rounded border border-brand-gold/30 inline-flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-brand-gold animate-pulse" />
-                  <span>Continuous Gliding Gallery</span>
-                </span>
-              </div>
-              <h3 className="font-heading font-black text-xl sm:text-2xl text-stone-100 uppercase tracking-wider flex flex-wrap items-center gap-2">
-                <span>16 MODERN HOME</span>
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-gold via-amber-200 to-brand-gold drop-shadow">
-                  FABRICATION ITEMS
-                </span>
-              </h3>
-              <p className="text-xs text-slate-300 font-sans">
-                Smooth gliding architectural elements • Hover mouse over any item to pause and inspect specifications
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <div className="flex items-center gap-1.5">
-                <button 
-                  onClick={() => scrollMarquee('left')}
-                  aria-label="Scroll left"
-                  className="p-1.5 rounded-full border border-brand-gold/40 bg-brand-navy hover:bg-brand-gold hover:text-brand-dark text-brand-gold transition-all text-xs cursor-pointer shadow active:scale-95"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <button 
-                  onClick={() => scrollMarquee('right')}
-                  aria-label="Scroll right"
-                  className="p-1.5 rounded-full border border-brand-gold/40 bg-brand-navy hover:bg-brand-gold hover:text-brand-dark text-brand-gold transition-all text-xs cursor-pointer shadow active:scale-95"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              <Link to="/categories/modern-home" className="text-xs text-brand-gold font-bold hover:underline">
-                Explore Category →
-              </Link>
-            </div>
-          </div>
-
-          {/* Continuous Infinite Marquee Track with Double Buffer */}
-          <div 
-            ref={marqueeSliderRef}
-            className="overflow-x-auto no-scrollbar scroll-smooth relative py-2"
-          >
-            <div className="flex gap-4 w-max marquee-track hover:[animation-play-state:paused] animate-marquee">
-              {[
-                { name: 'Front Gate', subtitle: 'CNC Laser & Heavy MS', link: '/items?item=Front+Gates', image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Balcony Railing', subtitle: 'Stainless & Tempered Glass', link: '/items?item=Balcony+Railing', image: 'https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Boundary Wall Grills', subtitle: 'Anti-Climb Security Grills', link: '/items?item=Boundary+Wall+Grills', image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Window Grills', subtitle: 'Designer Security Frames', link: '/items?item=Grills', image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Pivot Front Door', subtitle: 'Heavy Structural Pivot', link: '/items?item=Doors', image: 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Spiral Staircase', subtitle: 'Cantilever & Spiral Steps', link: '/items?item=Stair+Railing', image: 'https://images.unsplash.com/photo-1582268611958-ebfd161ef9cf?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Stair Railings', subtitle: 'TIG Welded MS & SS 304', link: '/items?item=Railing', image: 'https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Car Porch Shed', subtitle: 'Heavy Cantilever Canopy', link: '/items?item=Sheds+%26+Canopies', image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=400&q=80' },
-                { name: 'AC Outdoor Cage', subtitle: 'Security & Anti-Theft Guard', link: '/items?item=Boundary+Wall+Grills', image: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Architectural Louvers', subtitle: 'Sunshade Airflow Panels', link: '/items?item=Grills', image: 'https://images.unsplash.com/photo-1509644851169-2acc08aa25b5?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Steel Pergola', subtitle: 'Rooftop & Garden Pergola', link: '/items?item=Sheds+%26+Canopies', image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Frameless Glass Balustrade', subtitle: '12mm Tempered Core', link: '/items?item=Railing', image: 'https://images.unsplash.com/photo-1600607687644-c7171b42498f?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Modern Duct Covers', subtitle: 'Laser Cut Floor Trench Grates', link: '/items?item=Boundary+Wall+Grills', image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Planters & Trellis', subtitle: 'Vertical Garden Steel Work', link: '/items?item=Grills', image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Boundary Spikes', subtitle: 'Laser Precision Security Spikes', link: '/items?item=Boundary+Wall+Grills', image: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Automated Gate Motors', subtitle: 'Italian Heavy-Duty Automation', link: '/items?item=Front+Gates', image: 'https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=400&q=80' },
-                // Buffer duplicate for infinite loop
-                { name: 'Front Gate', subtitle: 'CNC Laser & Heavy MS', link: '/items?item=Front+Gates', image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Balcony Railing', subtitle: 'Stainless & Tempered Glass', link: '/items?item=Balcony+Railing', image: 'https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Boundary Wall Grills', subtitle: 'Anti-Climb Security Grills', link: '/items?item=Boundary+Wall+Grills', image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Window Grills', subtitle: 'Designer Security Frames', link: '/items?item=Grills', image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Pivot Front Door', subtitle: 'Heavy Structural Pivot', link: '/items?item=Doors', image: 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Spiral Staircase', subtitle: 'Cantilever & Spiral Steps', link: '/items?item=Stair+Railing', image: 'https://images.unsplash.com/photo-1582268611958-ebfd161ef9cf?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Stair Railings', subtitle: 'TIG Welded MS & SS 304', link: '/items?item=Railing', image: 'https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Car Porch Shed', subtitle: 'Heavy Cantilever Canopy', link: '/items?item=Sheds+%26+Canopies', image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=400&q=80' },
-                { name: 'AC Outdoor Cage', subtitle: 'Security & Anti-Theft Guard', link: '/items?item=Boundary+Wall+Grills', image: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Architectural Louvers', subtitle: 'Sunshade Airflow Panels', link: '/items?item=Grills', image: 'https://images.unsplash.com/photo-1509644851169-2acc08aa25b5?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Steel Pergola', subtitle: 'Rooftop & Garden Pergola', link: '/items?item=Sheds+%26+Canopies', image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Frameless Glass Balustrade', subtitle: '12mm Tempered Core', link: '/items?item=Railing', image: 'https://images.unsplash.com/photo-1600607687644-c7171b42498f?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Modern Duct Covers', subtitle: 'Laser Cut Floor Trench Grates', link: '/items?item=Boundary+Wall+Grills', image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Planters & Trellis', subtitle: 'Vertical Garden Steel Work', link: '/items?item=Grills', image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Boundary Spikes', subtitle: 'Laser Precision Security Spikes', link: '/items?item=Boundary+Wall+Grills', image: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=400&q=80' },
-                { name: 'Automated Gate Motors', subtitle: 'Italian Heavy-Duty Automation', link: '/items?item=Front+Gates', image: 'https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=400&q=80' }
-              ].map((item, idx) => (
-                <Link
-                  key={`${item.name}-${idx}`}
-                  to={item.link}
-                  className="group w-40 sm:w-48 shrink-0 bg-brand-navy border border-brand-light/60 hover:border-brand-gold rounded-lg overflow-hidden p-2.5 space-y-2 transition-all duration-300 shadow-md text-center block card-interactive"
-                >
-                  <div className="aspect-[4/3] rounded overflow-hidden bg-black relative">
-                    <img 
-                      src={item.image || FALLBACK_IMAGE_URL} 
-                      alt={item.name} 
-                      loading="lazy"
-                      decoding="async"
-                      onError={handleImageError}
-                      className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" 
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <h4 className="font-heading font-bold text-xs text-stone-100 group-hover:text-brand-gold transition-colors truncate uppercase">
-                      {item.name}
-                    </h4>
-                    <p className="text-[10px] text-slate-400 font-mono truncate">
-                      {item.subtitle}
-                    </p>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* ======================================================== */}
       {/* 5. OUR PROJECTS: COMPLETED & ONGOING SITES PORTFOLIO     */}
       {/* Shows Since 1994, 1,500+ Projects, and Active Sites      */}
