@@ -1,15 +1,42 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUp } from 'lucide-react';
 
+interface WeldingSpark {
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  hue: number;
+  gravity: number;
+  bounced: boolean;
+}
+
+interface ArcFlash {
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+}
+
 /**
  * LuxuryMotionChrome
  * 1. Ambient 60fps interactive gold sparks + architectural blueprint particle canvas
- * 2. Branded Mughal Steel SVG stroke-draw metallic preloader (session-once, ~1.3s)
- * 3. Top architectural gold laser scroll progress bar
- * 4. Smooth spring Back-to-Top button
+ * 2. Real-time Welding Sparks physics canvas triggered by:
+ *    - Top golden scroll progress bar leading welding-arc tip (sparks fall down the page on scroll)
+ *    - Title animations (sparks sweep & fly off headings as they animate into view)
+ * 3. Branded Mughal Steel SVG stroke-draw metallic preloader
+ * 4. Top architectural gold laser scroll progress bar
+ * 5. Smooth spring Back-to-Top button
  */
 export const LuxuryMotionChrome: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const sparksCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const [showPreloader, setShowPreloader] = useState<boolean>(() => {
     try {
@@ -100,7 +127,6 @@ export const LuxuryMotionChrome: React.FC = () => {
         if (p.y < 0) p.y = h;
         if (p.y > h) p.y = 0;
 
-        // Gentle mouse repulsion/attraction aura
         const dxM = mouse.x - p.x;
         const dyM = mouse.y - p.y;
         const distM = Math.hypot(dxM, dyM);
@@ -113,7 +139,6 @@ export const LuxuryMotionChrome: React.FC = () => {
           ctx.stroke();
         }
 
-        // Architectural constellation lines between nearby gold sparks
         for (let j = i + 1; j < particles.length; j++) {
           const q = particles[j];
           const d = Math.hypot(p.x - q.x, p.y - q.y);
@@ -145,10 +170,232 @@ export const LuxuryMotionChrome: React.FC = () => {
     };
   }, []);
 
+  // Industrial Welding Sparks Engine (Scroll Progress Bar Arc + Title Animation Sparks)
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const canvas = sparksCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let animId = 0;
+    let w = (canvas.width = window.innerWidth);
+    let h = (canvas.height = window.innerHeight);
+    const sparks: WeldingSpark[] = [];
+    const flashes: ArcFlash[] = [];
+    const MAX_SPARKS = 260;
+
+    let lastScrollY = window.scrollY;
+    let lastScrollEmit = 0;
+
+    const spawnWeldingBurst = (
+      originX: number,
+      originY: number,
+      count: number,
+      mode: 'scroll' | 'title',
+      dirBias = 0
+    ) => {
+      for (let i = 0; i < count; i++) {
+        if (sparks.length >= MAX_SPARKS) sparks.shift();
+
+        let vx: number;
+        let vy: number;
+        let maxLife: number;
+        let gravity: number;
+
+        if (mode === 'scroll') {
+          // Molten welding sparks cascading downward from the top golden loading bar tip
+          const spreadAngle = Math.PI * 0.15 + Math.random() * Math.PI * 0.7; // downward fan (27°..153°)
+          const speed = 2.4 + Math.random() * 6.8;
+          vx = Math.cos(spreadAngle) * speed * (Math.random() > 0.5 ? 1 : -1) + dirBias * 1.4;
+          vy = Math.abs(Math.sin(spreadAngle)) * speed * (0.75 + Math.random() * 0.75) + 0.8;
+          maxLife = 28 + Math.random() * 34;
+          gravity = 0.24 + Math.random() * 0.14;
+        } else {
+          // Welding torch sparks flying off animated heading text
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 1.6 + Math.random() * 4.8;
+          vx = Math.cos(angle) * speed + dirBias * 1.2;
+          vy = Math.sin(angle) * speed - 1.1;
+          maxLife = 22 + Math.random() * 26;
+          gravity = 0.18 + Math.random() * 0.1;
+        }
+
+        sparks.push({
+          x: originX + (Math.random() - 0.5) * 6,
+          y: originY + (Math.random() - 0.5) * 4,
+          prevX: originX,
+          prevY: originY,
+          vx,
+          vy,
+          life: 0,
+          maxLife,
+          size: 1.2 + Math.random() * 2.1,
+          hue: 32 + Math.random() * 24, // golden yellow to incandescent amber-orange
+          gravity,
+          bounced: false,
+        });
+      }
+
+      if (flashes.length < 18) {
+        flashes.push({
+          x: originX,
+          y: originY,
+          radius: mode === 'scroll' ? 14 + Math.random() * 10 : 10 + Math.random() * 8,
+          life: 0,
+          maxLife: mode === 'scroll' ? 10 : 12,
+        });
+      }
+    };
+
+    const onResize = () => {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+    };
+
+    const onScroll = () => {
+      const now = performance.now();
+      const currY = window.scrollY;
+      const deltaY = currY - lastScrollY;
+      lastScrollY = currY;
+      if (Math.abs(deltaY) < 1) return;
+      if (now - lastScrollEmit < 22) return;
+      lastScrollEmit = now;
+
+      const doc = document.documentElement;
+      const maxScroll = Math.max(1, doc.scrollHeight - doc.clientHeight);
+      const ratio = Math.min(1, Math.max(0.015, currY / maxScroll));
+      const tipX = Math.min(w - 6, Math.max(6, ratio * w));
+      const velocityBoost = Math.min(10, Math.max(3, Math.round(Math.abs(deltaY) / 14)));
+      const dirBias = deltaY > 0 ? -0.9 : 0.9;
+
+      spawnWeldingBurst(tipX, 4, velocityBoost, 'scroll', dirBias);
+    };
+
+    const activeTimers: number[] = [];
+    const onTitleWeld = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ left: number; right: number; top: number; height: number; tag?: string }>).detail;
+      if (!detail) return;
+      const spanW = Math.max(80, Math.min(detail.right - detail.left, w * 0.8));
+      const baseY = Math.max(24, Math.min(h - 24, detail.top + detail.height * 0.55));
+      const steps = detail.tag === 'H1' || detail.tag === 'H2' ? 6 : 4;
+
+      for (let s = 0; s < steps; s++) {
+        const timerId = window.setTimeout(() => {
+          const progress = s / Math.max(1, steps - 1);
+          const px = Math.min(w - 16, Math.max(16, detail.left + spanW * progress));
+          spawnWeldingBurst(px, baseY, detail.tag === 'H1' ? 7 : 5, 'title', 1.1);
+        }, s * 75);
+        activeTimers.push(timerId);
+      }
+    };
+
+    window.addEventListener('resize', onResize, { passive: true });
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('msf:title-weld', onTitleWeld as EventListener);
+
+    const drawSparks = () => {
+      if (document.hidden) {
+        animId = requestAnimationFrame(drawSparks);
+        return;
+      }
+
+      ctx.clearRect(0, 0, w, h);
+      if (sparks.length > 0 || flashes.length > 0) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // Draw welding arc flashes
+        for (let i = flashes.length - 1; i >= 0; i--) {
+          const f = flashes[i];
+          f.life += 1;
+          if (f.life >= f.maxLife) {
+            flashes.splice(i, 1);
+            continue;
+          }
+          const alpha = 1 - f.life / f.maxLife;
+          const grad = ctx.createRadialGradient(f.x, f.y, 0.5, f.x, f.y, f.radius * (1.2 - alpha * 0.3));
+          grad.addColorStop(0, `rgba(255, 255, 245, ${alpha * 0.95})`);
+          grad.addColorStop(0.35, `rgba(255, 215, 90, ${alpha * 0.7})`);
+          grad.addColorStop(1, 'rgba(255, 130, 20, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Update & draw glowing welding spark streaks
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i];
+          s.prevX = s.x;
+          s.prevY = s.y;
+          s.vx *= 0.985;
+          s.vy = s.vy * 0.992 + s.gravity;
+          s.x += s.vx;
+          s.y += s.vy;
+          s.life += 1;
+
+          // Subtle ground spark ricochet if spark reaches bottom viewport
+          if (!s.bounced && s.y > h - 6) {
+            s.y = h - 6;
+            s.vy *= -0.35;
+            s.vx *= 0.72;
+            s.bounced = true;
+          }
+
+          if (s.life >= s.maxLife || s.x < -30 || s.x > w + 30 || s.y > h + 30) {
+            sparks.splice(i, 1);
+            continue;
+          }
+
+          const t = s.life / s.maxLife;
+          const alpha = Math.max(0, 1 - t * t);
+          const flicker = 0.78 + Math.random() * 0.22;
+          const tailX = s.prevX - s.vx * 1.45;
+          const tailY = s.prevY - s.vy * 1.45;
+
+          // Outer orange-gold molten glow streak
+          ctx.beginPath();
+          ctx.moveTo(tailX, tailY);
+          ctx.lineTo(s.x, s.y);
+          ctx.strokeStyle = `hsla(${Math.max(18, s.hue - t * 22)}, 100%, ${64 - t * 18}%, ${alpha * flicker * 0.9})`;
+          ctx.lineWidth = s.size * (1.25 - t * 0.6);
+          ctx.lineCap = 'round';
+          ctx.stroke();
+
+          // White-hot spark core head
+          if (t < 0.65) {
+            ctx.beginPath();
+            ctx.arc(s.x, s.y, s.size * 0.55, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(255, 252, 224, ${alpha * flicker})`;
+            ctx.fill();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      animId = requestAnimationFrame(drawSparks);
+    };
+
+    drawSparks();
+
+    return () => {
+      cancelAnimationFrame(animId);
+      activeTimers.forEach((id) => window.clearTimeout(id));
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('msf:title-weld', onTitleWeld as EventListener);
+    };
+  }, []);
+
   return (
     <>
       {/* Live Interactive Gold Sparks & Architectural Blueprint Canvas */}
       <canvas ref={canvasRef} className="msf-ambient-canvas" aria-hidden="true" />
+
+      {/* High-Priority Welding Sparks Overlay Canvas (Scroll Bar Arc + Title Sparks) */}
+      <canvas ref={sparksCanvasRef} className="msf-welding-sparks-canvas" aria-hidden="true" />
 
       {/* Top Metallic Gold Laser Scroll Progress Bar */}
       <div id="msf-scroll-progress-bar" className="msf-scroll-progress" aria-hidden="true" />

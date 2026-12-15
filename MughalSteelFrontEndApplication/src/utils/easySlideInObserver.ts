@@ -46,6 +46,29 @@ export function initEasySlideInObserver(): () => void {
           else if (['H4', 'H5', 'H6'].includes(el.tagName)) duration = '2.1s';
 
           el.style.animation = `easySlideIn ${duration} cubic-bezier(0.16, 1, 0.3, 1) both`;
+
+          // Emit industrial welding sparks sweep across major titles as they animate in
+          if (['H1', 'H2', 'H3'].includes(el.tagName)) {
+            const now = Date.now();
+            const lastSpark = Number(el.dataset.msfLastSpark || '0');
+            if (now - lastSpark > 2400) {
+              el.dataset.msfLastSpark = String(now);
+              const rect = el.getBoundingClientRect();
+              if (rect.width > 40 && rect.top >= 0 && rect.top < window.innerHeight) {
+                window.dispatchEvent(
+                  new CustomEvent('msf:title-weld', {
+                    detail: {
+                      left: rect.left,
+                      right: rect.right,
+                      top: rect.top,
+                      height: rect.height,
+                      tag: el.tagName,
+                    },
+                  })
+                );
+              }
+            }
+          }
         } else {
           el.classList.remove('in-view');
         }
@@ -80,6 +103,27 @@ export function initEasySlideInObserver(): () => void {
   // Run on next frame
   requestAnimationFrame(() => {
     observeHeadings();
+    // Emit initial welding sparks across the hero headline (#home h1) on page entry
+    const heroH1 = document.querySelector<HTMLElement>('#home h1');
+    if (heroH1 && heroH1.dataset.msfHeroSparked !== '1') {
+      heroH1.dataset.msfHeroSparked = '1';
+      window.setTimeout(() => {
+        const rect = heroH1.getBoundingClientRect();
+        if (rect.width > 40 && rect.top >= 0 && rect.top < window.innerHeight) {
+          window.dispatchEvent(
+            new CustomEvent('msf:title-weld', {
+              detail: {
+                left: rect.left,
+                right: rect.right,
+                top: rect.top,
+                height: rect.height,
+                tag: 'H1',
+              },
+            })
+          );
+        }
+      }, 450);
+    }
   });
 
   // Watch for dynamic DOM updates (e.g. tab switches, filters, modals)

@@ -12,6 +12,7 @@ interface ThreeAnglePreviewProps {
   frontImage?: string;
   backImage?: string;
   sideImage?: string;
+  overrideImage?: string;
   frameSpec?: string;
   onFullscreen?: (imgUrl: string) => void;
   tryAtHomeUrl?: string;
@@ -24,6 +25,7 @@ export const ThreeAnglePreview: React.FC<ThreeAnglePreviewProps> = ({
   frontImage,
   backImage,
   sideImage,
+  overrideImage,
   frameSpec = 'Side Depth: 3.5-inch Heavy Gauge Structural Frame',
   onFullscreen,
   tryAtHomeUrl,
@@ -32,10 +34,10 @@ export const ThreeAnglePreview: React.FC<ThreeAnglePreviewProps> = ({
 
   const activePhoto =
     angle === 'back'
-      ? backImage || frontImage || FALLBACK_IMAGE_URL
+      ? backImage || overrideImage || frontImage || FALLBACK_IMAGE_URL
       : angle === 'side'
-      ? sideImage || frontImage || FALLBACK_IMAGE_URL
-      : frontImage || FALLBACK_IMAGE_URL;
+      ? sideImage || overrideImage || frontImage || FALLBACK_IMAGE_URL
+      : overrideImage || frontImage || FALLBACK_IMAGE_URL;
 
   return (
     <div className="space-y-3">

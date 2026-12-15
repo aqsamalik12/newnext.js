@@ -16,6 +16,7 @@ import {
 import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 import { getGoogleMapsEmbedUrl, getGoogleMapsDirectionsUrl } from '../utils/mapsHelper';
 import { AdminPricingCmsPanel } from '../components/admin/AdminPricingCmsPanel';
+import { FourSpecTiersEditor } from '../components/admin/FourSpecTiersEditor';
 
 export const AdminPage: React.FC = () => {
   const navigate = useNavigate();
@@ -34,6 +35,7 @@ export const AdminPage: React.FC = () => {
     whatIsYourProject, addWhatIsYourProjectItem, updateWhatIsYourProjectItem, deleteWhatIsYourProjectItem,
     addProjectDesign, updateProjectDesign, deleteProjectDesign,
     addSubcategory, updateSubcategory, deleteSubcategory,
+    pricingConfig, updatePricingConfig,
     contactMessages, updateContactMessageStatus,
     activityLogs, addActivityLog,
     fetchQuotes, fetchOrders, fetchContactMessages
@@ -53,11 +55,18 @@ export const AdminPage: React.FC = () => {
     }
   }, [isAdmin, navigate]);
 
-  // Tab State (including Services, Projects, What's Your Project, Team, Gallery, and Categories)
+  // Tab State (1: What Is Your Project, 2: Items, 3: Products, 4: Services, 5: Portfolio, 6: Our Team, + others)
   const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'products' | 'categories' | 'quotes' | 'orders' | 
-    'designs' | 'pricing_cms' | 'customers' | 'services' | 'projects' | 'showcase' | 'team' | 'gallery' | 'testimonials' | 'messages' | 'settings' | 'logs'
+    'dashboard' | 'showcase' | 'items' | 'products' | 'services' | 'projects' | 'team' |
+    'categories' | 'quotes' | 'orders' | 'designs' | 'pricing_cms' | 'customers' | 'gallery' | 'testimonials' | 'messages' | 'settings' | 'logs'
   >('dashboard');
+  const [wipItemsInput, setWipItemsInput] = useState('');
+  const [adminItemsDraft, setAdminItemsDraft] = useState(pricingConfig.fabricationItems);
+  const [adminItemsSaved, setAdminItemsSaved] = useState(false);
+
+  useEffect(() => {
+    setAdminItemsDraft(pricingConfig.fabricationItems);
+  }, [pricingConfig.fabricationItems]);
 
   // Fetch live quotes, orders, and messages on demand
   useEffect(() => {
@@ -922,9 +931,10 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  // What Is Your Project Category CMS Handlers (Completely separate from Projects)
+  // What Is Your Project Category CMS Handlers (Title, Short Description, Items)
   const handleOpenAddWip = () => {
     setEditingWipItem(null);
+    setWipItemsInput('Front Gate, Balcony Railing, Stair Railing');
     setWipForm({
       id: `wip-${Date.now()}`,
       category: '',
@@ -932,13 +942,9 @@ export const AdminPage: React.FC = () => {
       tagline: '',
       description: '',
       image: '',
-      itemsCount: 5,
-      primaryItem: 'Main Gates',
-      gaugeSpec: '14-Gauge (2.0mm) & 12-Gauge (2.5mm)',
-      finishSpec: 'Electrostatic Powder Coating',
-      deliverables: ['Main Entrance Gate', 'Boundary Grills'],
-      location: 'Rawalpindi / Islamabad',
-      status: 'Completed',
+      itemsCount: 3,
+      primaryItem: 'Front Gate',
+      status: 'completed',
       statusLabel: 'Fabricated & Installed'
     } as any);
     setShowWipModal(true);
@@ -946,42 +952,69 @@ export const AdminPage: React.FC = () => {
 
   const handleOpenEditWip = (item: WhatIsYourProjectItem) => {
     setEditingWipItem(item);
+    const existingItemNames = (item.subcategories && item.subcategories.length > 0)
+      ? item.subcategories.map((s) => s.title).join(', ')
+      : (Array.isArray(item.deliverables) ? item.deliverables.join(', ') : (item.deliverables || item.primaryItem || ''));
+    setWipItemsInput(existingItemNames);
     setWipForm({ ...item });
     setShowWipModal(true);
   };
 
   const handleSaveWip = async (e: React.FormEvent) => {
     e.preventDefault();
-    const deliverablesList = Array.isArray(wipForm.deliverables)
-      ? wipForm.deliverables
-      : (typeof wipForm.deliverables === 'string'
-          ? (wipForm.deliverables as string).split(',').map((s: string) => s.trim()).filter(Boolean)
-          : ['Main Entrance Gate']);
+    const parsedItems = wipItemsInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const existingSubs = editingWipItem?.subcategories || [];
+    const syncedSubcategories: ProjectSubcategoryItem[] = parsedItems.map((itemTitle, idx) => {
+      const matched = existingSubs.find((s) => s.title.toLowerCase() === itemTitle.toLowerCase());
+      if (matched) return { ...matched, displayOrder: idx + 1 };
+      return {
+        id: `sub-${Date.now()}-${idx}`,
+        title: itemTitle,
+        slug: itemTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+        description: `Custom fabricated ${itemTitle} designs.`,
+        image: wipForm.image || editingWipItem?.image || FALLBACK_IMAGE_URL,
+        displayOrder: idx + 1,
+        active: true,
+        designs: [],
+      };
+    });
+
+    const cleanTitle = (wipForm.title || wipForm.category || 'New Project Category').trim();
+    const cleanShortDesc = (wipForm.description || wipForm.tagline || '').trim();
 
     if (editingWipItem) {
       await updateWhatIsYourProjectItem({
+        ...editingWipItem,
         ...wipForm,
-        category: wipForm.category || editingWipItem.category,
-        title: wipForm.title || editingWipItem.title,
-        deliverables: deliverablesList,
+        category: wipForm.category?.trim() || cleanTitle,
+        title: cleanTitle,
+        tagline: cleanShortDesc,
+        description: cleanShortDesc,
+        itemsCount: syncedSubcategories.length || parsedItems.length || editingWipItem.itemsCount || 1,
+        primaryItem: parsedItems[0] || editingWipItem.primaryItem || 'Front Gate',
+        deliverables: parsedItems,
+        subcategories: syncedSubcategories.length > 0 ? syncedSubcategories : existingSubs,
         updatedAt: new Date().toISOString()
       });
-      addActivityLog('WIP_UPDATED', `Updated What Is Your Project: ${wipForm.category}`);
+      addActivityLog('WIP_UPDATED', `Updated What Is Your Project: ${cleanTitle}`);
     } else {
       const newItem: WhatIsYourProjectItem = {
         id: `wip-${Date.now()}`,
-        category: wipForm.category || 'New Project Category',
-        title: wipForm.title || 'Architectural Steel Project',
-        tagline: wipForm.tagline || 'Custom fabricated steel solution',
-        description: wipForm.description || '',
+        category: cleanTitle,
+        title: cleanTitle,
+        tagline: cleanShortDesc,
+        description: cleanShortDesc,
         image: wipForm.image || FALLBACK_IMAGE_URL,
-        itemsCount: Number(wipForm.itemsCount) || 5,
-        primaryItem: wipForm.primaryItem || 'Main Gates',
-        gaugeSpec: wipForm.gaugeSpec || '14-Gauge (2.0mm)',
-        finishSpec: wipForm.finishSpec || 'Electrostatic Powder Coating',
-        deliverables: deliverablesList,
-        status: (wipForm.status as 'completed' | 'ongoing') || 'completed',
-        statusLabel: wipForm.statusLabel || 'Fabricated & Installed',
+        itemsCount: syncedSubcategories.length || 1,
+        primaryItem: parsedItems[0] || 'Front Gate',
+        deliverables: parsedItems,
+        subcategories: syncedSubcategories,
+        status: 'completed',
+        statusLabel: 'Fabricated & Installed',
         updatedAt: new Date().toISOString()
       };
       await addWhatIsYourProjectItem(newItem);
@@ -1292,23 +1325,42 @@ export const AdminPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Navigation Links */}
+          {/* Navigation Links — Exact Requested Order (1–6 Primary CMS Sections) */}
           <nav className="flex flex-col space-y-1 text-xs font-semibold text-stone-400">
             
-            {/* 1. Dashboard */}
+            {/* 1. What Is Your Project */}
             <button 
-              onClick={() => setActiveTab('dashboard')}
+              onClick={() => setActiveTab('showcase')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
-                activeTab === 'dashboard' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+                activeTab === 'showcase' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
               }`}
             >
               <div className="flex items-center space-x-2.5">
-                <BarChart3 className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Dashboard</span>
+                <Sparkles className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>1. What Is Your Project</span>
               </div>
+              <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
+                {whatIsYourProject.length}
+              </span>
             </button>
 
-            {/* 2. Catalog Products */}
+            {/* 2. Items */}
+            <button 
+              onClick={() => setActiveTab('items')}
+              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                activeTab === 'items' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <Layers className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>2. Items</span>
+              </div>
+              <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
+                {pricingConfig.fabricationItems.length}
+              </span>
+            </button>
+
+            {/* 3. Products */}
             <button 
               onClick={() => setActiveTab('products')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1317,14 +1369,79 @@ export const AdminPage: React.FC = () => {
             >
               <div className="flex items-center space-x-2.5">
                 <Box className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Catalog Products</span>
+                <span>3. Products</span>
               </div>
               <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
                 {products.length}
               </span>
             </button>
 
-            {/* 3. Categories (10 Categories) */}
+            {/* 4. Services */}
+            <button 
+              onClick={() => setActiveTab('services')}
+              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                activeTab === 'services' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <Wrench className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>4. Services</span>
+              </div>
+              <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
+                {services.length}
+              </span>
+            </button>
+
+            {/* 5. Portfolio */}
+            <button 
+              onClick={() => setActiveTab('projects')}
+              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                activeTab === 'projects' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <Building2 className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>5. Portfolio</span>
+              </div>
+              <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
+                {projects.length}
+              </span>
+            </button>
+
+            {/* 6. Our Team */}
+            <button 
+              onClick={() => setActiveTab('team')}
+              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                activeTab === 'team' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <ShieldCheck className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>6. Our Team</span>
+              </div>
+              <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
+                {teamMembers.length}
+              </span>
+            </button>
+
+            <div className="pt-2 pb-1 px-2 text-[9px] font-mono uppercase tracking-widest text-slate-500 border-t border-brand-light/30 mt-2">
+              Operations &amp; Tools
+            </div>
+
+            {/* Dashboard Overview */}
+            <button 
+              onClick={() => setActiveTab('dashboard')}
+              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                activeTab === 'dashboard' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <BarChart3 className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>Dashboard Overview</span>
+              </div>
+            </button>
+
+            {/* Categories */}
             <button 
               onClick={() => setActiveTab('categories')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1333,14 +1450,30 @@ export const AdminPage: React.FC = () => {
             >
               <div className="flex items-center space-x-2.5">
                 <Layers className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Categories</span>
+                <span>Product Categories</span>
               </div>
               <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
                 {categories.length}
               </span>
             </button>
 
-            {/* 4. Quote Requests */}
+            {/* Master Pricing, 4-Tier Specs & CMS */}
+            <button
+              onClick={() => setActiveTab('pricing_cms')}
+              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                activeTab === 'pricing_cms' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <DollarSign className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>Pricing &amp; 4-Tier Specs</span>
+              </div>
+              <span className="text-[10px] bg-brand-gold/20 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
+                LIVE
+              </span>
+            </button>
+
+            {/* Quote Requests */}
             <button 
               onClick={() => setActiveTab('quotes')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1358,7 +1491,7 @@ export const AdminPage: React.FC = () => {
               )}
             </button>
 
-            {/* 5. Orders */}
+            {/* Orders */}
             <button 
               onClick={() => setActiveTab('orders')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1374,7 +1507,7 @@ export const AdminPage: React.FC = () => {
               </span>
             </button>
 
-            {/* 6. Customer Designs / Customization Requests */}
+            {/* Customer Designs / Customization Requests */}
             <button 
               onClick={() => setActiveTab('designs')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1390,23 +1523,7 @@ export const AdminPage: React.FC = () => {
               </span>
             </button>
 
-            {/* 6b. Master Pricing, Materials & CMS */}
-            <button
-              onClick={() => setActiveTab('pricing_cms')}
-              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
-                activeTab === 'pricing_cms' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
-              }`}
-            >
-              <div className="flex items-center space-x-2.5">
-                <DollarSign className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Pricing, Materials &amp; CMS</span>
-              </div>
-              <span className="text-[10px] bg-brand-gold/20 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
-                LIVE
-              </span>
-            </button>
-
-            {/* 7. Customers */}
+            {/* Customers */}
             <button 
               onClick={() => setActiveTab('customers')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1422,39 +1539,7 @@ export const AdminPage: React.FC = () => {
               </span>
             </button>
 
-            {/* 8. Services Management */}
-            <button 
-              onClick={() => setActiveTab('services')}
-              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
-                activeTab === 'services' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
-              }`}
-            >
-              <div className="flex items-center space-x-2.5">
-                <Wrench className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Services Management</span>
-              </div>
-              <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
-                {services.length}
-              </span>
-            </button>
-
-            {/* 9. Projects (Case Studies) */}
-            <button 
-              onClick={() => setActiveTab('projects')}
-              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
-                activeTab === 'projects' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
-              }`}
-            >
-              <div className="flex items-center space-x-2.5">
-                <Building2 className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Projects (Case Studies)</span>
-              </div>
-              <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
-                {projects.length}
-              </span>
-            </button>
-
-            {/* 10. Portfolio & Visual Gallery */}
+            {/* Visual Gallery */}
             <button 
               onClick={() => setActiveTab('gallery')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1463,46 +1548,14 @@ export const AdminPage: React.FC = () => {
             >
               <div className="flex items-center space-x-2.5">
                 <Camera className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Portfolio & Gallery</span>
+                <span>Visual Gallery</span>
               </div>
               <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
                 {projects.length}
               </span>
             </button>
 
-            {/* 11. What's Your Project Showcase */}
-            <button 
-              onClick={() => setActiveTab('showcase')}
-              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
-                activeTab === 'showcase' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
-              }`}
-            >
-              <div className="flex items-center space-x-2.5">
-                <Sparkles className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>What&apos;s Your Project</span>
-              </div>
-              <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
-                {projectShowcases.length}
-              </span>
-            </button>
-
-            {/* 12. Team & Leadership */}
-            <button 
-              onClick={() => setActiveTab('team')}
-              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
-                activeTab === 'team' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
-              }`}
-            >
-              <div className="flex items-center space-x-2.5">
-                <ShieldCheck className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Our Team</span>
-              </div>
-              <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
-                {teamMembers.length}
-              </span>
-            </button>
-
-            {/* 10. Testimonials / Reviews */}
+            {/* Testimonials / Reviews */}
             <button 
               onClick={() => setActiveTab('testimonials')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1511,14 +1564,14 @@ export const AdminPage: React.FC = () => {
             >
               <div className="flex items-center space-x-2.5">
                 <MessageCircle className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Testimonials & Reviews</span>
+                <span>Testimonials &amp; Reviews</span>
               </div>
               <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
                 {testimonials.length}
               </span>
             </button>
 
-            {/* 11. Client Messages / Inquiries */}
+            {/* Client Messages / Inquiries */}
             <button 
               onClick={() => setActiveTab('messages')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1536,7 +1589,7 @@ export const AdminPage: React.FC = () => {
               )}
             </button>
 
-            {/* 12. Global Settings */}
+            {/* Global Settings */}
             <button 
               onClick={() => setActiveTab('settings')}
               className={`py-2 px-3 text-left rounded-lg flex items-center space-x-2.5 transition-all cursor-pointer ${
@@ -1547,7 +1600,7 @@ export const AdminPage: React.FC = () => {
               <span>Global Settings</span>
             </button>
 
-            {/* 13. Activity Audit */}
+            {/* Activity Audit */}
             <button 
               onClick={() => setActiveTab('logs')}
               className={`py-2 px-3 text-left rounded-lg flex items-center space-x-2.5 transition-all cursor-pointer ${
@@ -1588,19 +1641,20 @@ export const AdminPage: React.FC = () => {
         <div className="flex justify-between items-center border-b border-brand-light/60 pb-4">
           <div>
             <h1 className="text-xl font-heading font-black uppercase tracking-wider text-stone-100">
-              {activeTab === 'dashboard' && 'Dashboard'}
-              {activeTab === 'products' && 'Catalog Products'}
-              {activeTab === 'categories' && 'Categories'}
+              {activeTab === 'dashboard' && 'Dashboard Overview'}
+              {activeTab === 'showcase' && '1. What Is Your Project'}
+              {activeTab === 'items' && '2. Fabrication Items Management'}
+              {activeTab === 'products' && '3. Catalog Products & 4-Tier Rate Specs'}
+              {activeTab === 'services' && '4. Services Management'}
+              {activeTab === 'projects' && '5. Portfolio Management'}
+              {activeTab === 'team' && '6. Our Team Management'}
+              {activeTab === 'categories' && 'Product Categories & 4-Tier Rate Specs'}
               {activeTab === 'quotes' && 'Quote Requests'}
               {activeTab === 'orders' && 'Recent Orders'}
               {activeTab === 'designs' && 'Customer Designs / Customization Requests'}
-              {activeTab === 'pricing_cms' && 'Master Pricing, Materials, Items & Website CMS'}
+              {activeTab === 'pricing_cms' && 'Master Pricing, 4-Tier Specs & Website CMS'}
               {activeTab === 'customers' && 'Customers'}
-              {activeTab === 'services' && 'Services Management'}
-              {activeTab === 'projects' && 'Projects / Portfolio'}
-              {activeTab === 'showcase' && "What's Your Project (Site Execution Showcase)"}
-              {activeTab === 'team' && 'Team Management'}
-              {activeTab === 'gallery' && 'Portfolio & Visual Gallery'}
+              {activeTab === 'gallery' && 'Visual Gallery'}
               {activeTab === 'testimonials' && 'Testimonials / Reviews'}
               {activeTab === 'messages' && 'Client Messages / Inquiries'}
               {activeTab === 'settings' && 'Global Settings'}
@@ -1814,10 +1868,132 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* ------------------------------------------------------------- */}
-        {/* TAB 2: CATALOG PRODUCTS MANAGEMENT */}
+        {/* TAB 2: FABRICATION ITEMS MANAGEMENT                           */}
+        {/* ------------------------------------------------------------- */}
+        {activeTab === 'items' && (
+          <div className="bg-[#0C1322] border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-brand-light/40 pb-4">
+              <div>
+                <h3 className="font-heading font-black text-base uppercase text-stone-100 flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-brand-gold" />
+                  <span>Fabrication Items ({adminItemsDraft.length})</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Add, edit, or delete fabrication items (Main Gate, Balcony Railing, Stair Structure, Grills, Doors, etc.) synced live across the website.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAdminItemsDraft((prev) => [
+                      ...prev,
+                      {
+                        id: `fab-${Date.now()}`,
+                        title: 'New Fabrication Item',
+                        urdu: '',
+                        description: 'Custom architectural steel fabrication work.',
+                        shopItemQuery: 'Front Gates',
+                      },
+                    ])
+                  }
+                  className="px-3.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-brand-light/50 text-stone-100 font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4 text-brand-gold" />
+                  <span>Add Item</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updatePricingConfig({ ...pricingConfig, fabricationItems: adminItemsDraft });
+                    setAdminItemsSaved(true);
+                    addActivityLog('ITEMS_UPDATED', `Saved ${adminItemsDraft.length} fabrication items`);
+                    setTimeout(() => setAdminItemsSaved(false), 2600);
+                  }}
+                  className="px-4 py-2 rounded-lg bg-brand-gold hover:brightness-110 text-brand-dark font-heading font-black uppercase tracking-wider flex items-center gap-1.5 shadow cursor-pointer"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>Save Items Live</span>
+                </button>
+              </div>
+            </div>
+
+            {adminItemsSaved && (
+              <div className="px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-semibold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                <span>Fabrication items saved and synced live!</span>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              {adminItemsDraft.map((item, idx) => (
+                <div key={item.id} className="p-3.5 rounded-xl bg-[#070C15] border border-brand-light/40 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                  <div className="md:col-span-3">
+                    <label className="block text-[9px] font-mono uppercase text-slate-400 mb-1">Item Title</label>
+                    <input
+                      type="text"
+                      value={item.title}
+                      onChange={(e) => {
+                        const next = [...adminItemsDraft];
+                        next[idx] = { ...item, title: e.target.value };
+                        setAdminItemsDraft(next);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#0C1322] border border-slate-700 text-white focus:border-brand-gold focus:outline-none"
+                    />
+                  </div>
+                  <div className="md:col-span-5">
+                    <label className="block text-[9px] font-mono uppercase text-slate-400 mb-1">Short Description</label>
+                    <input
+                      type="text"
+                      value={item.description}
+                      onChange={(e) => {
+                        const next = [...adminItemsDraft];
+                        next[idx] = { ...item, description: e.target.value };
+                        setAdminItemsDraft(next);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#0C1322] border border-slate-700 text-white focus:border-brand-gold focus:outline-none"
+                    />
+                  </div>
+                  <div className="md:col-span-3">
+                    <label className="block text-[9px] font-mono uppercase text-slate-400 mb-1">Linked Catalog Filter</label>
+                    <input
+                      type="text"
+                      value={item.shopItemQuery}
+                      onChange={(e) => {
+                        const next = [...adminItemsDraft];
+                        next[idx] = { ...item, shopItemQuery: e.target.value };
+                        setAdminItemsDraft(next);
+                      }}
+                      className="w-full px-2.5 py-2 rounded-lg bg-[#0C1322] border border-slate-700 text-brand-gold font-mono focus:border-brand-gold focus:outline-none"
+                    />
+                  </div>
+                  <div className="md:col-span-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setAdminItemsDraft((prev) => prev.filter((x) => x.id !== item.id))}
+                      className="p-2 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 cursor-pointer"
+                      title="Delete Item"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* 4 Editable Rate & Specs Sections inside Items/Categories */}
+            <FourSpecTiersEditor />
+          </div>
+        )}
+
+        {/* ------------------------------------------------------------- */}
+        {/* TAB 3: CATALOG PRODUCTS MANAGEMENT                            */}
         {/* ------------------------------------------------------------- */}
         {activeTab === 'products' && (
           <div className="bg-[#0C1322] border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
+
+            {/* 4 Editable Product Category Rate & Specification Sections */}
+            <FourSpecTiersEditor title="Product Category — 4 Rate & Specification Sections (Editable)" />
             
             {/* Header / Controls */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-brand-light/40 pb-4">
@@ -1930,10 +2106,12 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* ------------------------------------------------------------- */}
-        {/* TAB 3: 10 CATEGORIES DIRECTORY MANAGEMENT */}
+        {/* TAB: PRODUCT CATEGORIES DIRECTORY MANAGEMENT                  */}
         {/* ------------------------------------------------------------- */}
         {activeTab === 'categories' && (
           <div className="bg-[#0C1322] border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
+            {/* 4 Editable Rate & Specification Sections */}
+            <FourSpecTiersEditor title="Product Categories — 4 Rate & Specification Sections (Editable)" />
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-4">
               <div>
                 <h3 className="font-heading font-bold text-sm uppercase text-stone-100">10 Architectural Categories</h3>
@@ -5604,80 +5782,52 @@ export const AdminPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveWip} className="space-y-4 text-xs">
-              {!editingWipItem ? (
-                <div>
-                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Project / Category Name *</label>
-                  <input 
-                    type="text" 
-                    required 
-                    value={wipForm.category || ''} 
-                    onChange={(e) => setWipForm({ ...wipForm, category: e.target.value })}
-                    placeholder="e.g. Modern Home, Stainless Steel, Villa..."
-                    className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold font-bold"
-                  />
-                </div>
-              ) : (
-                <div className="bg-[#070C15] p-2.5 rounded-lg border border-brand-light/30 flex items-center justify-between">
-                  <span className="text-[10px] uppercase font-bold text-slate-400">Category:</span>
-                  <span className="text-xs font-heading font-black text-brand-gold uppercase">{wipForm.category}</span>
-                </div>
-              )}
-
               <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Project Title / Headline *</label>
+                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Title *</label>
                 <input 
                   type="text" 
                   required 
-                  value={wipForm.title} 
-                  onChange={(e) => setWipForm({ ...wipForm, title: e.target.value })}
-                  placeholder="e.g. Modern Architecture & CNC Laser Gates"
+                  value={wipForm.title || wipForm.category || ''} 
+                  onChange={(e) => setWipForm({ ...wipForm, title: e.target.value, category: editingWipItem ? wipForm.category : e.target.value })}
+                  placeholder="e.g. Modern Home, Classical Villa, Commercial Plaza..."
                   className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold font-bold"
                 />
               </div>
 
               <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Tagline</label>
-                <input 
-                  type="text" 
+                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Short Description *</label>
+                <textarea 
+                  rows={2}
                   required 
-                  value={wipForm.tagline} 
-                  onChange={(e) => setWipForm({ ...wipForm, tagline: e.target.value })}
-                  placeholder="e.g. Clean lines, laser-cut geometry & minimalist architecture"
-                  className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2 text-stone-100 focus:outline-none focus:border-brand-gold"
+                  value={wipForm.description || wipForm.tagline || ''} 
+                  onChange={(e) => setWipForm({ ...wipForm, description: e.target.value, tagline: e.target.value })}
+                  placeholder="Brief description of this project category..."
+                  className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold"
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Items Count</label>
-                  <input 
-                    type="number" 
-                    min={1} 
-                    value={wipForm.itemsCount || 5} 
-                    onChange={(e) => setWipForm({ ...wipForm, itemsCount: parseInt(e.target.value) || 5 })}
-                    className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2 text-stone-100 focus:outline-none focus:border-brand-gold font-mono"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Primary Item Label</label>
-                  <input 
-                    type="text" 
-                    value={wipForm.primaryItem || ''} 
-                    onChange={(e) => setWipForm({ ...wipForm, primaryItem: e.target.value })}
-                    placeholder="e.g. Front Gates / Main Gates / Doors"
-                    className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2 text-stone-100 focus:outline-none focus:border-brand-gold"
-                  />
-                </div>
+              <div>
+                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Items (Comma Separated) *</label>
+                <input 
+                  type="text" 
+                  required
+                  value={wipItemsInput} 
+                  onChange={(e) => setWipItemsInput(e.target.value)}
+                  placeholder="e.g. Front Gate, Front Balcony, Spiral Stairs, Balcony Railings, Indoor Railings"
+                  className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold"
+                />
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Separate each item with a comma. These items automatically appear inside this project category.
+                </p>
               </div>
 
               {/* Direct Photo Upload & Preview */}
               <div>
                 <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">
-                  Category Showcase Image (Direct Upload)
+                  Category Cover Photo
                 </label>
                 {wipForm.image ? (
-                  <div className="relative h-44 w-full rounded-xl overflow-hidden border border-brand-gold/50 bg-[#070D18] flex items-center justify-center group">
+                  <div className="relative h-36 w-full rounded-xl overflow-hidden border border-brand-gold/50 bg-[#070D18] flex items-center justify-center group">
                     <img 
                       src={wipForm.image} 
                       alt="Category Preview" 
@@ -5714,10 +5864,9 @@ export const AdminPage: React.FC = () => {
                     </div>
                   </div>
                 ) : (
-                  <label className="h-36 w-full rounded-xl border-2 border-dashed border-brand-gold/40 hover:border-brand-gold bg-brand-gold/5 hover:bg-brand-gold/10 transition flex flex-col items-center justify-center p-3 text-center cursor-pointer group">
-                    <Upload className="w-6 h-6 text-brand-gold group-hover:scale-110 transition mb-1" />
+                  <label className="h-28 w-full rounded-xl border-2 border-dashed border-brand-gold/40 hover:border-brand-gold bg-brand-gold/5 hover:bg-brand-gold/10 transition flex flex-col items-center justify-center p-3 text-center cursor-pointer group">
+                    <Upload className="w-5 h-5 text-brand-gold group-hover:scale-110 transition mb-1" />
                     <span className="text-xs font-bold text-stone-200 block">Upload Category Photo</span>
-                    <span className="text-[10px] text-stone-400 font-mono mt-0.5">Click to choose image file (PNG, JPG, WEBP)</span>
                     <input 
                       type="file" 
                       accept="image/*" 
@@ -5737,41 +5886,6 @@ export const AdminPage: React.FC = () => {
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Steel Gauge Specification</label>
-                  <input 
-                    type="text" 
-                    value={wipForm.gaugeSpec || ''} 
-                    onChange={(e) => setWipForm({ ...wipForm, gaugeSpec: e.target.value })}
-                    placeholder="e.g. 14-Gauge MS & ±0.1mm CNC Fiber Laser"
-                    className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2 text-stone-100 focus:outline-none focus:border-brand-gold"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Finishing Specification</label>
-                  <input 
-                    type="text" 
-                    value={wipForm.finishSpec || ''} 
-                    onChange={(e) => setWipForm({ ...wipForm, finishSpec: e.target.value })}
-                    placeholder="e.g. Matte Jet-Black Electrostatic Powder Coat"
-                    className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2 text-stone-100 focus:outline-none focus:border-brand-gold"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Scope / Deliverables</label>
-                <input 
-                  type="text" 
-                  value={wipForm.deliverables || ''} 
-                  onChange={(e) => setWipForm({ ...wipForm, deliverables: e.target.value })}
-                  placeholder="e.g. Main Driveway Gate, Boundary Wall Grills, Balcony Railings"
-                  className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2 text-stone-100 focus:outline-none focus:border-brand-gold"
-                />
-              </div>
-
               <div className="flex justify-end gap-3 pt-3 border-t border-brand-light/30">
                 <button 
                   type="button" 
@@ -5784,7 +5898,7 @@ export const AdminPage: React.FC = () => {
                   type="submit" 
                   className="px-5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider hover:brightness-110 shadow-lg cursor-pointer"
                 >
-                  {editingWipItem ? 'Save Category Content' : 'Upload New Project'}
+                  {editingWipItem ? 'Save Changes' : 'Add Project Category'}
                 </button>
               </div>
             </form>

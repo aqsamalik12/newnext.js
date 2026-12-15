@@ -73,7 +73,7 @@ export const AdminPricingCmsPanel: React.FC = () => {
             <span>Master Pricing, Materials, Fabrication Items &amp; Live Website CMS</span>
           </h2>
           <p className="text-[11px] text-slate-400 mt-0.5">
-            Add, edit, or remove every price, material tier, surcharge, fabrication card, 3D studio finish, product rate/image, and English/Urdu text across the entire website.
+            Add, edit, or remove every price, material tier, surcharge, fabrication card, 3D studio finish, product rate/image, and website heading text across the entire website.
           </p>
         </div>
 
@@ -161,7 +161,7 @@ export const AdminPricingCmsPanel: React.FC = () => {
                   {
                     id: `tier-${Date.now()}`,
                     title: 'New Custom Steel Material',
-                    urdu: 'نیا اسٹیل میٹریل',
+                    urdu: '',
                     gauge: '14-Gauge',
                     finishing: 'Powder Coat',
                     referenceRatePerSqFt: 1600,
@@ -180,8 +180,8 @@ export const AdminPricingCmsPanel: React.FC = () => {
         <div className="space-y-3">
           {draft.materialSpecTiers.map((tier, idx) => (
             <div key={tier.id} className="p-3.5 rounded-xl bg-[#070C15] border border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-              <div className="md:col-span-3">
-                <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">English Title</label>
+              <div className="md:col-span-4">
+                <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">Material Tier Title</label>
                 <input
                   type="text"
                   value={tier.title}
@@ -193,15 +193,14 @@ export const AdminPricingCmsPanel: React.FC = () => {
                   className="w-full px-2.5 py-1.5 rounded bg-[#0C1322] border border-slate-700 text-white"
                 />
               </div>
-              <div className="md:col-span-3">
-                <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">Urdu Title</label>
+              <div className="md:col-span-2">
+                <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">Badge Label</label>
                 <input
                   type="text"
-                  dir="rtl"
-                  value={tier.urdu}
+                  value={tier.badge || ''}
                   onChange={(e) => {
                     const next = [...draft.materialSpecTiers];
-                    next[idx] = { ...tier, urdu: e.target.value };
+                    next[idx] = { ...tier, badge: e.target.value };
                     setDraft((d) => ({ ...d, materialSpecTiers: next }));
                   }}
                   className="w-full px-2.5 py-1.5 rounded bg-[#0C1322] border border-slate-700 text-white"
@@ -284,7 +283,7 @@ export const AdminPricingCmsPanel: React.FC = () => {
                   {
                     id: `fab-${Date.now()}`,
                     title: 'New Fabrication Item',
-                    urdu: 'نیا آئٹم',
+                    urdu: '',
                     description: 'Custom steel fabrication work.',
                     shopItemQuery: 'Front Gates',
                   },
@@ -301,8 +300,8 @@ export const AdminPricingCmsPanel: React.FC = () => {
         <div className="space-y-2.5">
           {draft.fabricationItems.map((item, idx) => (
             <div key={item.id} className="p-3 rounded-xl bg-[#070C15] border border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-              <div className="md:col-span-3">
-                <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">English Title</label>
+              <div className="md:col-span-4">
+                <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">Item Title</label>
                 <input
                   type="text"
                   value={item.title}
@@ -314,21 +313,7 @@ export const AdminPricingCmsPanel: React.FC = () => {
                   className="w-full px-2.5 py-1.5 rounded bg-[#0C1322] border border-slate-700 text-white"
                 />
               </div>
-              <div className="md:col-span-2">
-                <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">Urdu Title</label>
-                <input
-                  type="text"
-                  dir="rtl"
-                  value={item.urdu}
-                  onChange={(e) => {
-                    const next = [...draft.fabricationItems];
-                    next[idx] = { ...item, urdu: e.target.value };
-                    setDraft((d) => ({ ...d, fabricationItems: next }));
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded bg-[#0C1322] border border-slate-700 text-white"
-                />
-              </div>
-              <div className="md:col-span-4">
+              <div className="md:col-span-5">
                 <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">Description</label>
                 <input
                   type="text"
@@ -490,19 +475,20 @@ export const AdminPricingCmsPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* 5. Live Bilingual Website Headings & Texts CMS */}
+      {/* 5. Live Website Headings & Texts CMS */}
       <div className="bg-[#0C1322] border border-brand-light/60 p-5 rounded-xl space-y-4">
         <h3 className="font-heading font-bold text-sm uppercase text-brand-gold flex items-center gap-2">
           <Type className="w-4 h-4" />
-          <span>5. Editable Website Headings, Urdu Labels &amp; Spec Texts</span>
+          <span>5. Editable Website Headings &amp; Spec Texts</span>
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {(Object.keys(draft.siteTexts) as Array<keyof AdminPricingAndCmsConfig['siteTexts']>).map((key) => (
+          {(Object.keys(draft.siteTexts) as Array<keyof AdminPricingAndCmsConfig['siteTexts']>)
+            .filter((key) => !key.endsWith('Ur'))
+            .map((key) => (
             <div key={key}>
               <label className="block text-[10px] font-mono uppercase text-slate-400 mb-1">{key}</label>
               <input
                 type="text"
-                dir={key.endsWith('Ur') ? 'rtl' : 'ltr'}
                 value={draft.siteTexts[key]}
                 onChange={(e) =>
                   setDraft((d) => ({

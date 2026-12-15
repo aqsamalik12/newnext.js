@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Camera, PenTool, ShoppingCart, MessageCircle, Save, CheckCircle2, Sliders,
   Trash2, Calculator, AlertTriangle, ExternalLink, Search, Layers, ShieldCheck,
+  ChevronDown, Sparkles,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useCart } from '../../context/CartContext';
@@ -19,6 +20,7 @@ import {
 } from '../../utils/studio3DEngine';
 import { BuildingScannerPanel } from './BuildingScannerPanel';
 import { Building3DViewer, type StudioToolMode } from './Building3DViewer';
+import { CameraTo3DAgentPanel, type AIReconstructedZone } from './CameraTo3DAgentPanel';
 
 interface Studio3DWorkspaceProps {
   initialProduct?: Product | null;
@@ -49,6 +51,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
   });
 
   const [activeCategoryId, setActiveCategoryId] = useState<string>('front_gate');
+  const [openCategoryDropdownId, setOpenCategoryDropdownId] = useState<string | null>(null);
   const [selectedProductId, setSelectedProductId] = useState<string>(initialProduct?.id || products[0]?.id || '');
   const [activeMaterial, setActiveMaterial] = useState<string>(STUDIO_MATERIALS[0].name);
   const [activeGauge, setActiveGauge] = useState<string>(STUDIO_GAUGES[0].shortLabel);
@@ -121,14 +124,109 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     setLines((prev) => prev.map((l) => ({ ...l, isCalibrated: calibration.referenceMode !== 'estimated_preview' })));
   }, [calibration.referenceMode]);
 
+  const getProductsForCategory = (catId: string): Product[] => {
+    const cat = QUICK_FABRICATION_CATEGORIES.find((c) => c.id === catId);
+    if (!cat) return products;
+    const matches = products.filter((p) => {
+      const hay = `${p.item} ${p.name} ${p.category} ${p.subcategory || ''}`.toLowerCase();
+      return cat.matchKeywords.some((kw) => hay.includes(kw));
+    });
+    return matches.length > 0 ? matches : products.slice(0, 6);
+  };
+
   const handleCategorySelect = (catId: string) => {
     setActiveCategoryId(catId);
-    const cat = QUICK_FABRICATION_CATEGORIES.find((c) => c.id === catId);
-    if (cat) {
-      const firstMatch = products.find((p) => cat.matchKeywords.some((kw) => `${p.item} ${p.name} ${p.category}`.toLowerCase().includes(kw)));
-      if (firstMatch) setSelectedProductId(firstMatch.id);
-    }
+    setOpenCategoryDropdownId((prev) => (prev === catId ? null : catId));
+    const matches = getProductsForCategory(catId);
+    if (matches[0]) setSelectedProductId(matches[0].id);
     setToolMode('draw');
+  };
+
+  const handleSelectItemFromCategoryDropdown = (catId: string, prod: Product) => {
+    setActiveCategoryId(catId);
+    setSelectedProductId(prod.id);
+    setOpenCategoryDropdownId(null);
+    setToolMode('draw');
+    showToast(`Selected ${prod.productCode} — ${prod.name}. Draw on the 3D building to place it!`);
+  };
+
+  const handleAIPlaceZone = (zone: AIReconstructedZone, preferredMaterial?: string) => {
+    const matches = getProductsForCategory(zone.modelType);
+    const chosenProduct = matches[0] || activeProduct || products[0];
+    if (!chosenProduct) return;
+
+    const halfW = zone.defaultWidthFt / 2;
+    const newLine = computeStudioLine({
+      start: { x: -halfW, y: zone.yOffsetFt, z: zone.zOffsetFt },
+      end: { x: halfW, y: zone.yOffsetFt, z: zone.zOffsetFt },
+      buildingSide: zone.buildingSide,
+      surfaceName: zone.label,
+      product: chosenProduct,
+      materialName: preferredMaterial || activeMaterial,
+      gaugeLabel: activeGauge,
+      coating: activeCoating,
+      heightFt: zone.defaultHeightFt,
+      quantity: 1,
+      calibration,
+      model3DTypeOverride: zone.modelType,
+    });
+    setLines((prev) => [...prev, newLine]);
+    setSelectedLineId(newLine.id);
+    setActiveCategoryId(zone.modelType);
+    setSelectedProductId(chosenProduct.id);
+    showToast(`AI Agent placed ${zone.label} (${zone.defaultWidthFt}ft × ${zone.defaultHeightFt}ft) — ${formatPrice(newLine.estimatedPrice, true)}`);
+  };
+
+  const handleAIAgentCommand = (commandText: string): string => {
+    const q = commandText.toLowerCase();
+    const halfD = calibration.buildingDepthFt / 2;
+    const preferGold = q.includes('gold') || q.includes('brass') || q.includes('luxury');
+    const chosenMat = preferGold ? 'Royal Gold PVD SS-304' : activeMaterial;
+
+    if (q.includes('1 kanal') || q.includes('50ft')) {
+      setCalibration((c) => ({ ...c, buildingWidthFt: 50, buildingDepthFt: 50, floorCount: 2, referenceNote: 'AI Agent 1-Kanal (50ft) Calibration' }));
+      return 'Updated your 3D building scale to 1-Kanal (50ft × 50ft, 2 Floors).';
+    }
+    if (q.includes('10 marla') || q.includes('35ft')) {
+      setCalibration((c) => ({ ...c, buildingWidthFt: 35, buildingDepthFt: 45, floorCount: 2, referenceNote: 'AI Agent 10-Marla (35ft) Calibration' }));
+      return 'Updated your 3D building scale to 10-Marla (35ft × 45ft, 2 Floors).';
+    }
+    if (q.includes('clear') || q.includes('reset')) {
+      setLines([]);
+      setSelectedLineId(null);
+      return 'Cleared all placed items from your 3D model. Ready to add fresh steelwork!';
+    }
+    if (q.includes('glass')) {
+      handleAIPlaceZone({ id: `ai-glass-${Date.now()}`, label: 'Frameless Glass Balcony Railing', modelType: 'glass_railing', description: '', defaultWidthFt: 24, defaultHeightFt: 3.5, buildingSide: 'front', yOffsetFt: calibration.floorHeightFt + 0.35, zOffsetFt: halfD + 3.6 }, 'Tempered Glass + SS 304');
+      return 'Added Frameless Tempered Glass Balcony Railing onto Floor 1 of your 3D model!';
+    }
+    if (q.includes('balcony') || q.includes('railing')) {
+      handleAIPlaceZone({ id: `ai-balc-${Date.now()}`, label: 'Front Balcony Railing', modelType: 'balcony_railing', description: '', defaultWidthFt: Math.round(calibration.buildingWidthFt * 0.7), defaultHeightFt: 3.5, buildingSide: 'front', yOffsetFt: calibration.floorHeightFt + 0.35, zOffsetFt: halfD + 3.6 }, chosenMat);
+      return 'Placed Front Balcony Railing on Floor 1 of your 3D model with live PKR calculation.';
+    }
+    if (q.includes('pergola') || q.includes('porch') || q.includes('shed')) {
+      handleAIPlaceZone({ id: `ai-perg-${Date.now()}`, label: 'Car Porch Steel Pergola', modelType: 'pergola_shed', description: '', defaultWidthFt: 16, defaultHeightFt: 10, buildingSide: 'front', yOffsetFt: 0, zOffsetFt: halfD + 5.5 }, chosenMat);
+      return 'Added Car Porch Steel Pergola canopy over your courtyard in 3D!';
+    }
+    if (q.includes('window')) {
+      handleAIPlaceZone({ id: `ai-win-${Date.now()}`, label: 'Window Security Grill', modelType: 'window_grill', description: '', defaultWidthFt: 6, defaultHeightFt: 5, buildingSide: 'front', yOffsetFt: 3.5, zOffsetFt: halfD + 0.25 }, chosenMat);
+      return 'Added Window Security Grill onto the front elevation of your 3D model!';
+    }
+    if (q.includes('boundary') || q.includes('wall')) {
+      handleAIPlaceZone({ id: `ai-wall-${Date.now()}`, label: 'Boundary Wall Grill', modelType: 'boundary_grill', description: '', defaultWidthFt: 22, defaultHeightFt: 3, buildingSide: 'front', yOffsetFt: 6.2, zOffsetFt: halfD + 10 }, chosenMat);
+      return 'Added Boundary Wall Security Grill along your front perimeter!';
+    }
+    if (q.includes('door')) {
+      handleAIPlaceZone({ id: `ai-door-${Date.now()}`, label: 'Pivot Steel Entry Door', modelType: 'steel_door', description: '', defaultWidthFt: 5, defaultHeightFt: 8, buildingSide: 'front', yOffsetFt: 0, zOffsetFt: halfD + 0.3 }, chosenMat);
+      return 'Placed Architectural Pivot Steel Entry Door on the front entrance!';
+    }
+    if (q.includes('spiral') || q.includes('stair')) {
+      handleAIPlaceZone({ id: `ai-stair-${Date.now()}`, label: 'Spiral Steel Staircase', modelType: 'spiral_staircase', description: '', defaultWidthFt: 6, defaultHeightFt: 11, buildingSide: 'right', yOffsetFt: 0, zOffsetFt: halfD + 2 }, chosenMat);
+      return 'Added Spiral Steel Staircase to your 3D model!';
+    }
+    // Default: place Front Gate
+    handleAIPlaceZone({ id: `ai-gate-${Date.now()}`, label: 'Main CNC Front Gate', modelType: 'front_gate', description: '', defaultWidthFt: 14, defaultHeightFt: 7.5, buildingSide: 'front', yOffsetFt: 0, zOffsetFt: halfD + 10 }, chosenMat);
+    return 'Placed a 14ft × 7.5ft CNC Front Gate on your 3D model! You can rotate, customize material, or add more items.';
   };
 
   const handleAddLine = (start: Point3D, end: Point3D, buildingSide: BuildingSide, surfaceName: string) => {
@@ -227,6 +325,20 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           <div className="xl:col-span-8 space-y-4">
+            {/* AI CAMERA-TO-3D SPATIAL AGENT (AMAZON VIEW-IN-YOUR-ROOM STYLE) */}
+            <CameraTo3DAgentPanel
+              products={products}
+              calibration={calibration}
+              onModelReady={(newImages, newCal, _zones, msg) => {
+                setScanImages(newImages);
+                setCalibration(newCal);
+                setActiveStep('viewer');
+                showToast(msg);
+              }}
+              onQuickPlaceZone={handleAIPlaceZone}
+              onRunAgentCommand={handleAIAgentCommand}
+            />
+
             <Building3DViewer
               scanImages={scanImages} calibration={calibration} lines={lines} selectedLineId={selectedLineId}
               onSelectLine={setSelectedLineId} toolMode={toolMode} setToolMode={setToolMode}
@@ -238,17 +350,82 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
             />
 
             <div className="bg-[#0B1324] border border-slate-700/80 rounded-2xl p-4 space-y-3.5 shadow-xl">
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">1. Select Fabrication Type</span>
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">1. Select Category &amp; Pick Item from Dropdown</span>
                   <span className="text-[10px] font-mono text-[#F5C542]">Active: {activeProduct?.productCode} • Rs. {(activeProduct?.pricePerSqFt || 0).toLocaleString()}</span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {QUICK_FABRICATION_CATEGORIES.map((cat) => (
-                    <button key={cat.id} type="button" onClick={() => handleCategorySelect(cat.id)} className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${activeCategoryId === cat.id ? 'bg-[#F5C542] text-[#070C15] shadow-md' : 'bg-[#121D33] text-slate-300 border border-slate-700/80 hover:border-[#F5C542]/50'}`}>
-                      {cat.label}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap gap-1.5 relative">
+                  {QUICK_FABRICATION_CATEGORIES.map((cat) => {
+                    const catItems = getProductsForCategory(cat.id);
+                    const isOpen = openCategoryDropdownId === cat.id;
+                    const isSelected = activeCategoryId === cat.id;
+                    return (
+                      <div key={cat.id} className="relative">
+                        <button
+                          type="button"
+                          onClick={() => handleCategorySelect(cat.id)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                            isSelected
+                              ? 'bg-[#F5C542] text-[#070C15] shadow-md'
+                              : 'bg-[#121D33] text-slate-300 border border-slate-700/80 hover:border-[#F5C542]/50'
+                          }`}
+                        >
+                          <span>{cat.label}</span>
+                          <span className={`text-[9px] font-mono px-1 rounded ${isSelected ? 'bg-black/20 text-[#070C15]' : 'bg-black/50 text-[#F5C542]'}`}>
+                            {catItems.length}
+                          </span>
+                          <ChevronDown className={`w-3 h-3 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+                        </button>
+
+                        {isOpen && (
+                          <div className="absolute left-0 top-full mt-1.5 z-40 w-72 sm:w-80 bg-[#080F1E] border border-[#F5C542]/60 rounded-xl shadow-2xl p-2 space-y-1 max-h-64 overflow-y-auto">
+                            <div className="px-2 py-1 border-b border-slate-800 flex items-center justify-between text-[10px] font-mono text-[#F5C542] uppercase font-bold">
+                              <span className="flex items-center gap-1">
+                                <Sparkles className="w-3 h-3" />
+                                <span>{cat.label} Items ({catItems.length})</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); setOpenCategoryDropdownId(null); }}
+                                className="text-slate-400 hover:text-white cursor-pointer"
+                              >
+                                ✕
+                              </button>
+                            </div>
+                            {catItems.map((prod) => {
+                              const isProdActive = activeProduct?.id === prod.id && isSelected;
+                              return (
+                                <button
+                                  key={prod.id}
+                                  type="button"
+                                  onClick={() => handleSelectItemFromCategoryDropdown(cat.id, prod)}
+                                  className={`w-full p-2 rounded-lg text-left flex items-center gap-2.5 transition cursor-pointer ${
+                                    isProdActive
+                                      ? 'bg-[#F5C542]/15 border border-[#F5C542]/60'
+                                      : 'hover:bg-[#121D33] border border-transparent'
+                                  }`}
+                                >
+                                  <img
+                                    src={prod.frontImage || prod.images?.[0] || ''}
+                                    alt={prod.name}
+                                    className="w-10 h-8 rounded object-cover border border-slate-700 shrink-0 bg-black"
+                                  />
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-[11px] font-bold text-white truncate">{prod.name}</div>
+                                    <div className="text-[10px] font-mono text-slate-400 flex items-center justify-between">
+                                      <span>{prod.productCode}</span>
+                                      <span className="text-[#F5C542] font-bold">Rs. {(prod.pricePerSqFt || 0).toLocaleString()}/sq.ft</span>
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
 
