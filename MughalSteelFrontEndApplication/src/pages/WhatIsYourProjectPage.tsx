@@ -41,8 +41,15 @@ export const WhatIsYourProjectPage: React.FC = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [routeCat, routeSub, routeDes]);
 
-  // Normalize string helper
-  const normalize = (str?: string) => (str || '').toLowerCase().replace(/[-_]/g, ' ').trim();
+  // Normalize string helper (handles URL-encoded params, hyphens, underscores, and ampersands)
+  const normalize = (str?: string) => {
+    if (!str) return '';
+    let decoded = str;
+    try {
+      decoded = decodeURIComponent(str);
+    } catch {}
+    return decoded.toLowerCase().replace(/[-_&]+/g, ' ').replace(/\s+/g, ' ').trim();
+  };
 
   // 1. Resolve Active Main Category
   const activeCategory: WhatIsYourProjectItem | null = useMemo(() => {

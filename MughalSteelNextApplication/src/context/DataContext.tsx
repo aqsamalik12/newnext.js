@@ -308,6 +308,42 @@ const DEFAULT_PRICING_CONFIG: AdminPricingAndCmsConfig = {
   },
 };
 
+function sanitizePricingConfig(
+  raw?: Partial<AdminPricingAndCmsConfig> | null
+): AdminPricingAndCmsConfig {
+  const mergedSiteTexts = {
+    ...DEFAULT_PRICING_CONFIG.siteTexts,
+    ...(raw?.siteTexts || {}),
+  };
+  const cleanedBadge = (mergedSiteTexts.projectStepBadge || '')
+    .replace(/^step\s*\d+\s*[—\-:|]+\s*/i, '')
+    .trim() || DEFAULT_PRICING_CONFIG.siteTexts.projectStepBadge;
+
+  const tiers =
+    Array.isArray(raw?.materialSpecTiers) && raw.materialSpecTiers.length > 0
+      ? raw.materialSpecTiers.map((t) => ({ ...t, urdu: '' }))
+      : DEFAULT_PRICING_CONFIG.materialSpecTiers;
+
+  const fabItems =
+    Array.isArray(raw?.fabricationItems) && raw.fabricationItems.length > 0
+      ? raw.fabricationItems.map((f) => ({ ...f, urdu: '' }))
+      : DEFAULT_PRICING_CONFIG.fabricationItems;
+
+  return {
+    ...DEFAULT_PRICING_CONFIG,
+    ...(raw || {}),
+    materialSpecTiers: tiers,
+    fabricationItems: fabItems,
+    siteTexts: {
+      ...mergedSiteTexts,
+      projectStepBadge: cleanedBadge,
+      projectHeadingUr: '',
+      fabricationHeadingUr: '',
+      studioHeadingUr: '',
+    },
+  };
+}
+
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -323,7 +359,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [pricingConfig, setPricingConfig] = useState<AdminPricingAndCmsConfig>(() => {
     try {
       const saved = readLocalObject<Partial<AdminPricingAndCmsConfig> | null>('pricing_cms_config', null);
-      if (saved) return { ...DEFAULT_PRICING_CONFIG, ...saved, siteTexts: { ...DEFAULT_PRICING_CONFIG.siteTexts, ...(saved.siteTexts || {}) } };
+      if (saved) return sanitizePricingConfig(saved);
     } catch {}
     return DEFAULT_PRICING_CONFIG;
   });
@@ -931,6 +967,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       adoptCollection<ProjectShowcaseItem>('project_showcases', setProjectShowcases);
       adoptCollection<WhatIsYourProjectItem>('what_is_your_project', setWhatIsYourProject);
       adoptCollection<Discount>('discounts', setDiscounts);
+      adoptCollection<Studio3DDesign>('studio_3d_designs', setStudio3DDesigns);
+
+      const pricingData = adopt('pricing_cms_config');
+      if (pricingData && typeof pricingData === 'object') {
+        const sanitized = sanitizePricingConfig(pricingData as Partial<AdminPricingAndCmsConfig>);
+        setPricingConfig(sanitized);
+        saveLocalObject('pricing_cms_config', sanitized);
+      }
 
       const activityData = adopt('activity_logs');
       if (Array.isArray(activityData)) {
@@ -1461,10 +1505,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updatePricingConfig = async (config: AdminPricingAndCmsConfig): Promise<void> => {
-    setPricingConfig(config);
-    saveLocalObject('pricing_cms_config', config);
+    const clean = sanitizePricingConfig(config);
+    setPricingConfig(clean);
+    saveLocalObject('pricing_cms_config', clean);
     markCloudLocalChange('pricing_cms_config');
-    void pushRemoteState('pricing_cms_config', config);
+    void pushRemoteState('pricing_cms_config', clean);
   };
 
   const resetPricingConfig = async (): Promise<void> => {

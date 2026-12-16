@@ -1016,7 +1016,13 @@ export const HomePage: React.FC = () => {
                 {whatIsYourProject.map((item) => {
                   const subCount = item.subcategories?.length || 0;
                   const designsCount = item.designs?.length || item.itemsCount || 0;
-                  const catSlug = item.slug || encodeURIComponent(item.category);
+                  const catSlug =
+                    item.slug ||
+                    item.category
+                      .toLowerCase()
+                      .replace(/[\s&]+/g, '-')
+                      .replace(/-+/g, '-')
+                      .replace(/^-|-$/g, '');
                   return (
                     <Link
                       key={`wip-cat-${item.id || item.category}`}

@@ -1173,7 +1173,7 @@ export const AdminPage: React.FC = () => {
       await updateWhatIsYourProjectItem({
         ...editingWipItem,
         ...wipForm,
-        category: wipForm.category?.trim() || cleanTitle,
+        category: cleanTitle,
         title: cleanTitle,
         tagline: cleanShortDesc,
         description: cleanShortDesc,
@@ -6546,7 +6546,7 @@ export const AdminPage: React.FC = () => {
                   type="text" 
                   required 
                   value={wipForm.title || wipForm.category || ''} 
-                  onChange={(e) => setWipForm({ ...wipForm, title: e.target.value, category: editingWipItem ? wipForm.category : e.target.value })}
+                  onChange={(e) => setWipForm({ ...wipForm, title: e.target.value, category: e.target.value })}
                   placeholder="e.g. Modern Home, Classical Villa, Commercial Plaza..."
                   className="w-full bg-brand-dark border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold font-bold"
                 />

@@ -88,7 +88,31 @@ export function useLocation() {
 }
 
 export function useParams<T extends Record<string, string | string[] | undefined> = any>(): T {
-  return useNextParams() as T;
+  const raw = useNextParams();
+  return useMemo(() => {
+    if (!raw || typeof raw !== 'object') return {} as T;
+    const decoded: Record<string, string | string[] | undefined> = {};
+    for (const [k, v] of Object.entries(raw)) {
+      if (typeof v === 'string') {
+        try {
+          decoded[k] = decodeURIComponent(v);
+        } catch {
+          decoded[k] = v;
+        }
+      } else if (Array.isArray(v)) {
+        decoded[k] = v.map((part) => {
+          try {
+            return decodeURIComponent(part);
+          } catch {
+            return part;
+          }
+        });
+      } else {
+        decoded[k] = v;
+      }
+    }
+    return decoded as T;
+  }, [raw]);
 }
 
 export function useSearchParams() {

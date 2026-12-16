@@ -96,7 +96,7 @@ export const CategoryDetailPage: React.FC = () => {
     `Collection: ${category.name}\n` +
     `Description: ${category.tagline}\n` +
     `🖼️ Category Image: ${category.heroImage}\n` +
-    `🔗 Page Link: ${window.location.origin}/#/categories/${category.slug}\n\n` +
+    `🔗 Page Link: ${typeof window !== 'undefined' ? window.location.origin : 'https://mughalsteelfabrication.com'}/categories/${category.slug}\n\n` +
     `Hello Mughal Steel Fabrication, I am interested in your ${category.name} designs. Please share the catalogue and price estimates.`
   );
 

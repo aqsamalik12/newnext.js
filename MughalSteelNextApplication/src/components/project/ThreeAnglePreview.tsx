@@ -1,5 +1,5 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from '@/lib/router';
 import { Eye, Maximize2, Layers, ShieldCheck, Ruler } from 'lucide-react';
 import { handleImageError, FALLBACK_IMAGE_URL } from '../../utils/imageFallback';
@@ -32,6 +32,12 @@ export const ThreeAnglePreview: React.FC<ThreeAnglePreviewProps> = ({
   tryAtHomeUrl,
 }) => {
   const [angle, setAngle] = useState<InspectionAngle>('front');
+
+  useEffect(() => {
+    if (overrideImage) {
+      setAngle('front');
+    }
+  }, [overrideImage]);
 
   const activePhoto =
     angle === 'back'
