@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from '@/lib/router';
-import type { Product, Quote, Order, CustomDesign, Testimonial, ContactMessage, ActivityLog, ProjectShowcase, ServiceItem, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem, BlogPost } from '../types';
+import type { Product, Quote, Order, CustomDesign, Testimonial, ContactMessage, ActivityLog, ProjectShowcase, ServiceItem, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem, BlogPost, AdminMaterialTier } from '../types';
 import { type CategoryInfo } from '../data/seedData';
 import { 
   BarChart3, Box, ClipboardList, ShoppingCart, Users, 
@@ -17,7 +17,7 @@ import {
 import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 import { getGoogleMapsEmbedUrl, getGoogleMapsDirectionsUrl } from '../utils/mapsHelper';
 import { AdminPricingCmsPanel } from '../components/admin/AdminPricingCmsPanel';
-import { FourSpecTiersEditor } from '../components/admin/FourSpecTiersEditor';
+import { MATERIAL_SPEC_TIERS } from '../utils/bilingualCatalog';
 
 const readImageAsDataUrl = (file: File, maxKb = 350): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -279,7 +279,8 @@ export const AdminPage: React.FC = () => {
     sideImage: '',
     detailImage: '',
     installationImage: '',
-    additionalImages: [] as string[]
+    additionalImages: [] as string[],
+    materialSpecTiers: [] as AdminMaterialTier[]
   });
 
   // Category modal
@@ -624,12 +625,93 @@ export const AdminPage: React.FC = () => {
     });
   };
 
-  const handleOpenNewProduct = () => {
+  const allProjectCategoryNames = useMemo(() => {
+    const list: string[] = [];
+    const seen = new Set<string>();
+    const pushName = (name?: string) => {
+      const clean = (name || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(clean);
+      }
+    };
+    whatIsYourProject.forEach((w) => pushName(w.category));
+    categories.forEach((c) => pushName(c.name));
+    return list.length > 0 ? list : ['Modern Home', 'Housing Society'];
+  }, [whatIsYourProject, categories]);
+
+  const getItemsForCategory = (categoryName: string): string[] => {
+    const list: string[] = [];
+    const seen = new Set<string>();
+    const pushItem = (val?: string) => {
+      const clean = (val || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(clean);
+      }
+    };
+    const normCat = (categoryName || '').toLowerCase().trim();
+    const matchedWip = whatIsYourProject.find((w) => w.category.toLowerCase().trim() === normCat);
+    if (matchedWip?.subcategories?.length) {
+      matchedWip.subcategories.forEach((s) => pushItem(s.title));
+    }
+    if (Array.isArray(matchedWip?.deliverables)) {
+      matchedWip.deliverables.forEach((d) => pushItem(d));
+    }
+    adminItemsDraft.forEach((it) => {
+      const itemCat = (it.category || '').toLowerCase().trim();
+      if (!itemCat || itemCat === 'all categories' || itemCat === normCat) {
+        pushItem(it.title);
+      }
+    });
+    products.forEach((p) => {
+      if ((p.category || '').toLowerCase().trim() === normCat) {
+        pushItem(p.subcategory || p.item);
+      }
+    });
+    [
+      'Front Gate',
+      'Front Balcony',
+      'Spiral Stairs',
+      'Balcony Railings',
+      'Indoor Railings',
+      'Boundary Wall Grills',
+      'Window Grills',
+      'Steel & Iron Doors',
+      'Car Porch / Pergola'
+    ].forEach(pushItem);
+    return list;
+  };
+
+  const getDefaultFourTiers = (): AdminMaterialTier[] => {
+    const source =
+      pricingConfig.materialSpecTiers && pricingConfig.materialSpecTiers.length >= 4
+        ? pricingConfig.materialSpecTiers
+        : MATERIAL_SPEC_TIERS;
+    return source.slice(0, 4).map((t, idx) => ({
+      id: t.id || `tier-${idx + 1}`,
+      title: t.title,
+      urdu: '',
+      gauge: t.gauge,
+      finishing: t.finishing,
+      referenceRatePerSqFt: t.referenceRatePerSqFt,
+      badge: t.badge || `Option ${idx + 1}`,
+    }));
+  };
+
+  const handleOpenNewProduct = (presetCategory?: string, presetItem?: string) => {
     setEditingProduct(null);
+    const chosenCat = presetCategory || allProjectCategoryNames[0] || 'Housing Society';
+    const catItems = getItemsForCategory(chosenCat);
+    const chosenItem = presetItem || catItems[0] || 'Front Gate';
     setProductForm({
       name: '',
-      category: 'Housing Society',
-      subcategory: 'Front Gates',
+      category: chosenCat,
+      subcategory: chosenItem,
       sku: `MFG-${Math.floor(100 + Math.random() * 900)}`,
       price: 2800,
       description: 'Solid 14-gauge structural mild steel fabrication with CNC laser precision cutting and rust-proof powder coat finish.',
@@ -640,7 +722,8 @@ export const AdminPage: React.FC = () => {
       sideImage: '',
       detailImage: '',
       installationImage: '',
-      additionalImages: []
+      additionalImages: [],
+      materialSpecTiers: getDefaultFourTiers()
     });
     setShowProductModal(true);
   };
@@ -648,10 +731,22 @@ export const AdminPage: React.FC = () => {
   const handleOpenEditProduct = (p: any) => {
     setEditingProduct(p);
     const imgs = p.images || [];
+    const existingTiers =
+      Array.isArray(p.materialSpecTiers) && p.materialSpecTiers.length > 0
+        ? p.materialSpecTiers.map((t: any, idx: number) => ({
+            id: t.id || `tier-${idx + 1}`,
+            title: t.title || '',
+            urdu: '',
+            gauge: t.gauge || '',
+            finishing: t.finishing || '',
+            referenceRatePerSqFt: Number(t.referenceRatePerSqFt) || 1500,
+            badge: t.badge || ''
+          }))
+        : getDefaultFourTiers();
     setProductForm({
       name: p.name,
       category: p.category,
-      subcategory: p.subcategory || p.item || 'Front Gates',
+      subcategory: p.subcategory || p.item || 'Front Gate',
       sku: p.sku || p.productCode,
       price: p.pricePerSqFt || p.price || 2800,
       description: p.description || '',
@@ -662,12 +757,13 @@ export const AdminPage: React.FC = () => {
       sideImage: p.sideImage || (imgs.length > 2 ? imgs[2] : ''),
       detailImage: p.detailImage || (imgs.length > 3 ? imgs[3] : ''),
       installationImage: p.installationImage || (imgs.length > 4 ? imgs[4] : ''),
-      additionalImages: imgs.slice(4)
+      additionalImages: imgs.slice(4),
+      materialSpecTiers: existingTiers
     });
     setShowProductModal(true);
   };
 
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     const front = (productForm.frontImage || '').trim();
     const back = (productForm.backImage || '').trim();
@@ -687,14 +783,30 @@ export const AdminPage: React.FC = () => {
       allImages.push('https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80');
     }
 
+    const cleanTiers: AdminMaterialTier[] = (
+      productForm.materialSpecTiers && productForm.materialSpecTiers.length > 0
+        ? productForm.materialSpecTiers
+        : getDefaultFourTiers()
+    ).map((t, idx) => ({
+      id: t.id || `tier-${idx + 1}`,
+      title: (t.title || `Material Option ${idx + 1}`).trim(),
+      urdu: '',
+      gauge: (t.gauge || '14-Gauge MS').trim(),
+      finishing: (t.finishing || 'Electrostatic Powder Coat').trim(),
+      referenceRatePerSqFt: Math.max(0, Number(t.referenceRatePerSqFt) || 0),
+      badge: (t.badge || '').trim()
+    }));
+
+    const itemName = (productForm.subcategory || 'Front Gate').trim();
+
     const payload = {
       name: productForm.name,
       slug: productForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
       productCode: productForm.sku || `MFG-${Math.floor(100 + Math.random() * 900)}`,
       sku: productForm.sku,
       category: productForm.category,
-      item: productForm.subcategory || 'Front Gates',
-      subcategory: productForm.subcategory || 'Front Gates',
+      item: itemName,
+      subcategory: itemName,
       description: productForm.description,
       pricePerSqFt: productForm.price || 2800,
       price: productForm.price || 2800,
@@ -711,6 +823,7 @@ export const AdminPage: React.FC = () => {
         rightSide: right || undefined,
         side: left || right || undefined
       },
+      materialSpecTiers: cleanTiers,
       sizes: ['12ft x 7.5ft', '14ft x 8ft'],
       width: [12, 14],
       height: [7.5, 8],
@@ -730,6 +843,35 @@ export const AdminPage: React.FC = () => {
       addProduct(payload);
       addActivityLog('PRODUCT_CREATED', `Added new catalog product: ${payload.name} (${payload.productCode})`);
     }
+
+    // Ensure the chosen item exists as a subcategory inside the selected "What Is Your Project" category
+    const targetWip = whatIsYourProject.find(
+      (w) => w.category.toLowerCase().trim() === (productForm.category || '').toLowerCase().trim()
+    );
+    if (targetWip && itemName) {
+      const existingSubs = targetWip.subcategories || [];
+      const hasSub = existingSubs.some(
+        (s) => s.title.toLowerCase().trim() === itemName.toLowerCase().trim()
+      );
+      if (!hasSub) {
+        const newSub: ProjectSubcategoryItem = {
+          id: `sub-${Date.now()}`,
+          title: itemName,
+          slug: itemName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+          description: `Custom fabricated ${itemName} designs for ${targetWip.category}.`,
+          image: payload.frontImage || targetWip.image || FALLBACK_IMAGE_URL,
+          displayOrder: existingSubs.length + 1,
+          active: true,
+          designs: []
+        };
+        await updateWhatIsYourProjectItem({
+          ...targetWip,
+          subcategories: [...existingSubs, newSub],
+          updatedAt: new Date().toISOString()
+        });
+      }
+    }
+
     setShowProductModal(false);
   };
 
@@ -2079,7 +2221,7 @@ export const AdminPage: React.FC = () => {
                   <span>Fabrication Items ({adminItemsDraft.length})</span>
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Add, edit, or delete fabrication items (Main Gate, Balcony Railing, Stair Structure, Grills, Doors, etc.) synced live across the website.
+                  Create an item (e.g. Front Gate, Balcony Railing, Spiral Stairs), assign it to its Project Category, and save — it automatically saves inside that category and appears when adding products.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -2090,10 +2232,11 @@ export const AdminPage: React.FC = () => {
                       ...prev,
                       {
                         id: `fab-${Date.now()}`,
-                        title: 'New Fabrication Item',
+                        title: 'Front Gate',
                         urdu: '',
+                        category: allProjectCategoryNames[0] || 'Housing Society',
                         description: 'Custom architectural steel fabrication work.',
-                        shopItemQuery: 'Front Gates',
+                        shopItemQuery: 'Front Gate',
                       },
                     ])
                   }
@@ -2105,9 +2248,67 @@ export const AdminPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={async () => {
-                    await updatePricingConfig({ ...pricingConfig, fabricationItems: adminItemsDraft });
+                    const normalizedItems = adminItemsDraft.map((it) => ({
+                      ...it,
+                      urdu: '',
+                      title: (it.title || 'Fabrication Item').trim(),
+                      category: (it.category || allProjectCategoryNames[0] || 'All Categories').trim(),
+                      shopItemQuery: (it.title || it.shopItemQuery || 'Front Gate').trim(),
+                    }));
+                    setAdminItemsDraft(normalizedItems);
+                    await updatePricingConfig({ ...pricingConfig, fabricationItems: normalizedItems });
+
+                    // Sync every item directly into its chosen "What Is Your Project" category's subcategories
+                    for (const wip of whatIsYourProject) {
+                      const catNorm = wip.category.toLowerCase().trim();
+                      const assignedToThisCat = normalizedItems.filter((it) => {
+                        const ic = (it.category || '').toLowerCase().trim();
+                        return ic === catNorm || ic === 'all categories';
+                      });
+                      if (assignedToThisCat.length === 0) continue;
+
+                      const existingSubs = [...(wip.subcategories || [])];
+                      let changed = false;
+
+                      assignedToThisCat.forEach((it) => {
+                        const titleNorm = it.title.toLowerCase().trim();
+                        const matchIdx = existingSubs.findIndex(
+                          (s) => s.title.toLowerCase().trim() === titleNorm
+                        );
+                        if (matchIdx >= 0) {
+                          if (it.description && existingSubs[matchIdx].description !== it.description) {
+                            existingSubs[matchIdx] = {
+                              ...existingSubs[matchIdx],
+                              description: it.description,
+                            };
+                            changed = true;
+                          }
+                        } else {
+                          existingSubs.push({
+                            id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                            title: it.title,
+                            slug: it.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+                            description: it.description || `Custom fabricated ${it.title} designs for ${wip.category}.`,
+                            image: it.image || wip.image || FALLBACK_IMAGE_URL,
+                            displayOrder: existingSubs.length + 1,
+                            active: true,
+                            designs: [],
+                          });
+                          changed = true;
+                        }
+                      });
+
+                      if (changed) {
+                        await updateWhatIsYourProjectItem({
+                          ...wip,
+                          subcategories: existingSubs,
+                          updatedAt: new Date().toISOString(),
+                        });
+                      }
+                    }
+
                     setAdminItemsSaved(true);
-                    addActivityLog('ITEMS_UPDATED', `Saved ${adminItemsDraft.length} fabrication items`);
+                    addActivityLog('ITEMS_UPDATED', `Saved ${normalizedItems.length} fabrication items and synced to categories`);
                     setTimeout(() => setAdminItemsSaved(false), 2600);
                   }}
                   className="px-4 py-2 rounded-lg bg-brand-gold hover:brightness-110 text-brand-dark font-heading font-black uppercase tracking-wider flex items-center gap-1.5 shadow cursor-pointer"
@@ -2121,67 +2322,96 @@ export const AdminPage: React.FC = () => {
             {adminItemsSaved && (
               <div className="px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-semibold flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>Fabrication items saved and synced live!</span>
+                <span>Items saved &amp; synced inside their selected Project Categories!</span>
               </div>
             )}
 
             <div className="space-y-3">
-              {adminItemsDraft.map((item, idx) => (
-                <div key={item.id} className="p-3.5 rounded-xl bg-brand-dark border border-brand-light/40 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-                  <div className="md:col-span-3">
-                    <label className="block text-[9px] font-mono uppercase text-slate-400 mb-1">Item Title</label>
-                    <input
-                      type="text"
-                      value={item.title}
-                      onChange={(e) => {
-                        const next = [...adminItemsDraft];
-                        next[idx] = { ...item, title: e.target.value };
-                        setAdminItemsDraft(next);
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg bg-brand-navy border border-slate-700 text-white focus:border-brand-gold focus:outline-none"
-                    />
-                  </div>
-                  <div className="md:col-span-5">
-                    <label className="block text-[9px] font-mono uppercase text-slate-400 mb-1">Short Description</label>
-                    <input
-                      type="text"
-                      value={item.description}
-                      onChange={(e) => {
-                        const next = [...adminItemsDraft];
-                        next[idx] = { ...item, description: e.target.value };
-                        setAdminItemsDraft(next);
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg bg-brand-navy border border-slate-700 text-white focus:border-brand-gold focus:outline-none"
-                    />
-                  </div>
-                  <div className="md:col-span-3">
-                    <label className="block text-[9px] font-mono uppercase text-slate-400 mb-1">Linked Catalog Filter</label>
-                    <input
-                      type="text"
-                      value={item.shopItemQuery}
-                      onChange={(e) => {
-                        const next = [...adminItemsDraft];
-                        next[idx] = { ...item, shopItemQuery: e.target.value };
-                        setAdminItemsDraft(next);
-                      }}
-                      className="w-full px-2.5 py-2 rounded-lg bg-brand-navy border border-slate-700 text-brand-gold font-mono focus:border-brand-gold focus:outline-none"
-                    />
-                  </div>
-                  <div className="md:col-span-1 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setAdminItemsDraft((prev) => prev.filter((x) => x.id !== item.id))}
-                      className="p-2 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 cursor-pointer"
-                      title="Delete Item"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+              {adminItemsDraft.map((item, idx) => {
+                const chosenCat = item.category || allProjectCategoryNames[0] || 'All Categories';
+                const linkedProductCount = products.filter((p) => {
+                  const catMatch =
+                    chosenCat === 'All Categories' ||
+                    (p.category || '').toLowerCase().trim() === chosenCat.toLowerCase().trim();
+                  const pItem = `${p.subcategory || ''} ${p.item || ''}`.toLowerCase();
+                  const titleKey = (item.title || '').toLowerCase().trim();
+                  return catMatch && titleKey.length > 0 && pItem.includes(titleKey);
+                }).length;
 
-            <FourSpecTiersEditor />
+                return (
+                  <div key={item.id} className="p-4 rounded-xl bg-brand-dark border border-brand-light/40 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    <div className="md:col-span-3">
+                      <label className="block text-[9px] font-mono uppercase text-slate-400 mb-1">Item Name *</label>
+                      <input
+                        type="text"
+                        value={item.title}
+                        placeholder="e.g. Front Gate, Balcony, Spiral Stairs"
+                        onChange={(e) => {
+                          const next = [...adminItemsDraft];
+                          next[idx] = { ...item, title: e.target.value, shopItemQuery: e.target.value };
+                          setAdminItemsDraft(next);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg bg-brand-navy border border-slate-700 text-white font-semibold focus:border-brand-gold focus:outline-none"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <label className="block text-[9px] font-mono uppercase text-brand-gold mb-1">Save Inside Category *</label>
+                      <select
+                        value={chosenCat}
+                        onChange={(e) => {
+                          const next = [...adminItemsDraft];
+                          next[idx] = { ...item, category: e.target.value };
+                          setAdminItemsDraft(next);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg bg-brand-navy border border-brand-gold/50 text-stone-100 font-semibold focus:border-brand-gold focus:outline-none"
+                      >
+                        {allProjectCategoryNames.map((catName) => (
+                          <option key={catName} value={catName}>{catName}</option>
+                        ))}
+                        <option value="All Categories">All Categories</option>
+                      </select>
+                    </div>
+                    <div className="md:col-span-4">
+                      <label className="block text-[9px] font-mono uppercase text-slate-400 mb-1">Short Description</label>
+                      <input
+                        type="text"
+                        value={item.description}
+                        onChange={(e) => {
+                          const next = [...adminItemsDraft];
+                          next[idx] = { ...item, description: e.target.value };
+                          setAdminItemsDraft(next);
+                        }}
+                        className="w-full px-2.5 py-2 rounded-lg bg-brand-navy border border-slate-700 text-white focus:border-brand-gold focus:outline-none"
+                      />
+                    </div>
+                    <div className="md:col-span-2 flex items-center justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenNewProduct(
+                            chosenCat === 'All Categories' ? allProjectCategoryNames[0] : chosenCat,
+                            item.title
+                          )
+                        }
+                        className="px-2.5 py-2 rounded-lg bg-brand-gold/15 hover:bg-brand-gold hover:text-brand-dark border border-brand-gold/50 text-brand-gold text-[10px] font-heading font-black uppercase tracking-wider flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
+                        title={`Add a new product inside ${chosenCat} → ${item.title} (${linkedProductCount} linked)`}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Product ({linkedProductCount})</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAdminItemsDraft((prev) => prev.filter((x) => x.id !== item.id))}
+                        className="p-2 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 cursor-pointer shrink-0"
+                        title="Delete Item"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -2190,8 +2420,6 @@ export const AdminPage: React.FC = () => {
         {/* ------------------------------------------------------------- */}
         {activeTab === 'products' && (
           <div className="bg-brand-navy border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
-
-            <FourSpecTiersEditor title="Product Category — 4 Rate & Specification Sections (Editable)" />
             
             {/* Header / Controls */}
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-brand-light/40 pb-4">
@@ -2211,15 +2439,15 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) => setProductCategoryFilter(e.target.value)}
                   className="bg-brand-dark border border-stone-700 rounded-lg px-3 py-1.5 text-xs text-stone-200 focus:outline-none focus:border-brand-gold"
                 >
-                  <option value="All">All Categories ({categories.length})</option>
-                  {categories.map(cat => (
-                    <option key={cat.id || cat.name} value={cat.name}>{cat.name}</option>
+                  <option value="All">All Categories ({allProjectCategoryNames.length})</option>
+                  {allProjectCategoryNames.map(catName => (
+                    <option key={catName} value={catName}>{catName}</option>
                   ))}
                 </select>
               </div>
 
               <button 
-                onClick={handleOpenNewProduct}
+                onClick={() => handleOpenNewProduct()}
                 className="px-4 py-2 bg-brand-gold hover:brightness-110 text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow transition"
               >
                 <Plus className="w-4 h-4 text-brand-dark" />
@@ -2308,7 +2536,6 @@ export const AdminPage: React.FC = () => {
         {/* ------------------------------------------------------------- */}
         {activeTab === 'categories' && (
           <div className="bg-brand-navy border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
-            <FourSpecTiersEditor title="Product Categories — 4 Rate & Specification Sections (Editable)" />
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-4">
               <div>
                 <h3 className="font-heading font-bold text-sm uppercase text-stone-100">10 Architectural Categories</h3>
@@ -5109,7 +5336,7 @@ export const AdminPage: React.FC = () => {
       {/* ------------------------------------------------------------- */}
       {showProductModal && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl animate-fade-in">
+          <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl animate-fade-in">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold">
                 {editingProduct ? 'Edit Catalog Product' : 'Add New Catalog Product'}
@@ -5147,15 +5374,27 @@ export const AdminPage: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Category ({categories.length} Available)</label>
+                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Category ({allProjectCategoryNames.length} Available)</label>
                   <select 
                     value={productForm.category}
-                    onChange={(e) => setProductForm({ ...productForm, category: e.target.value })}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      const nextItems = getItemsForCategory(nextCat);
+                      const keepSub = nextItems.some((it) => it.toLowerCase() === (productForm.subcategory || '').toLowerCase());
+                      setProductForm({
+                        ...productForm,
+                        category: nextCat,
+                        subcategory: keepSub ? productForm.subcategory : (nextItems[0] || productForm.subcategory)
+                      });
+                    }}
                     className="w-full bg-brand-dark border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold"
                   >
-                    {categories.map(cat => (
-                      <option key={cat.id || cat.name} value={cat.name}>{cat.name}</option>
+                    {allProjectCategoryNames.map(catName => (
+                      <option key={catName} value={catName}>{catName}</option>
                     ))}
+                    {productForm.category && !allProjectCategoryNames.some(c => c.toLowerCase() === productForm.category.toLowerCase()) && (
+                      <option value={productForm.category}>{productForm.category}</option>
+                    )}
                   </select>
                 </div>
                 <div>
@@ -5165,13 +5404,15 @@ export const AdminPage: React.FC = () => {
                     onChange={(e) => setProductForm({ ...productForm, subcategory: e.target.value })}
                     className="w-full bg-brand-dark border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold"
                   >
-                    <option value="Front Gates">Front Gates</option>
-                    <option value="Main Gates">Main Gates</option>
-                    <option value="Doors">Doors</option>
-                    <option value="Railing">Railing</option>
-                    <option value="Stair Railing">Stair Railing</option>
-                    <option value="Balcony Railing">Balcony Railing</option>
-                    <option value="Boundary Wall Grills">Boundary Wall Grills</option>
+                    {(() => {
+                      const opts = getItemsForCategory(productForm.category);
+                      if (productForm.subcategory && !opts.some(o => o.toLowerCase() === productForm.subcategory.toLowerCase())) {
+                        opts.unshift(productForm.subcategory);
+                      }
+                      return opts.map(itemOpt => (
+                        <option key={itemOpt} value={itemOpt}>{itemOpt}</option>
+                      ));
+                    })()}
                   </select>
                 </div>
                 <div>
@@ -5449,7 +5690,7 @@ export const AdminPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Description & Engineering Specifications</label>
+                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Description &amp; Engineering Specifications</label>
                 <textarea 
                   rows={3} 
                   required 
@@ -5457,6 +5698,169 @@ export const AdminPage: React.FC = () => {
                   onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
                   className="w-full bg-brand-dark border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold"
                 />
+              </div>
+
+              {/* 4 MATERIAL SPECIFICATION & RATE OPTIONS (PER-PRODUCT EDITABLE) */}
+              <div className="bg-brand-dark border border-brand-gold/40 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-2.5">
+                  <div>
+                    <h4 className="font-heading font-black text-xs uppercase tracking-wider text-brand-gold flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Material Specifications &amp; Rates ({productForm.materialSpecTiers.length} Sections)</span>
+                    </h4>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      Edit the 4 separate material descriptions, gauges, finishes, and PKR/sq.ft rates for this product.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProductForm((prev) => ({
+                          ...prev,
+                          materialSpecTiers: [
+                            ...prev.materialSpecTiers,
+                            {
+                              id: `tier-${Date.now()}`,
+                              title: 'New Steel Material Option',
+                              urdu: '',
+                              gauge: '14-Gauge MS',
+                              finishing: 'Electrostatic Powder Coat',
+                              referenceRatePerSqFt: prev.price || 1800,
+                              badge: 'Custom Tier'
+                            }
+                          ]
+                        }))
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-brand-light/40 text-stone-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3 text-brand-gold" />
+                      <span>Add Section</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProductForm((prev) => ({
+                          ...prev,
+                          materialSpecTiers: getDefaultFourTiers()
+                        }))
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-brand-gold/10 hover:bg-brand-gold/20 border border-brand-gold/40 text-brand-gold text-[10px] font-bold cursor-pointer"
+                    >
+                      Reset 4 Defaults
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {productForm.materialSpecTiers.map((tier, idx) => (
+                    <div
+                      key={tier.id || idx}
+                      className="p-3 rounded-xl bg-brand-navy border border-brand-light/40 space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[9px] font-mono font-bold uppercase text-brand-gold bg-brand-gold/10 border border-brand-gold/30 px-2 py-0.5 rounded">
+                          Section {idx + 1}
+                        </span>
+                        {productForm.materialSpecTiers.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setProductForm((prev) => ({
+                                ...prev,
+                                materialSpecTiers: prev.materialSpecTiers.filter((_, i) => i !== idx)
+                              }))
+                            }
+                            className="p-1 rounded bg-red-500/15 text-red-400 hover:bg-red-500/25 cursor-pointer"
+                            title="Delete section"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[9px] font-mono uppercase text-slate-400 mb-0.5">
+                            Material Title / Description
+                          </label>
+                          <input
+                            type="text"
+                            value={tier.title}
+                            onChange={(e) => {
+                              const next = [...productForm.materialSpecTiers];
+                              next[idx] = { ...tier, title: e.target.value };
+                              setProductForm({ ...productForm, materialSpecTiers: next });
+                            }}
+                            className="w-full px-2 py-1.5 rounded bg-brand-dark border border-slate-700 text-white text-[11px] focus:border-brand-gold focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-mono uppercase text-slate-400 mb-0.5">
+                            Gauge / Spec
+                          </label>
+                          <input
+                            type="text"
+                            value={tier.gauge}
+                            onChange={(e) => {
+                              const next = [...productForm.materialSpecTiers];
+                              next[idx] = { ...tier, gauge: e.target.value };
+                              setProductForm({ ...productForm, materialSpecTiers: next });
+                            }}
+                            className="w-full px-2 py-1.5 rounded bg-brand-dark border border-slate-700 text-white text-[11px] focus:border-brand-gold focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-mono uppercase text-slate-400 mb-0.5">
+                            Rate (Rs. / sq.ft)
+                          </label>
+                          <input
+                            type="number"
+                            min={100}
+                            step={50}
+                            value={tier.referenceRatePerSqFt}
+                            onChange={(e) => {
+                              const next = [...productForm.materialSpecTiers];
+                              next[idx] = { ...tier, referenceRatePerSqFt: Math.max(0, Number(e.target.value) || 0) };
+                              setProductForm({ ...productForm, materialSpecTiers: next });
+                            }}
+                            className="w-full px-2 py-1.5 rounded bg-brand-dark border border-slate-700 text-brand-gold font-mono font-bold text-[11px] focus:border-brand-gold focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-mono uppercase text-slate-400 mb-0.5">
+                            Finishing Spec
+                          </label>
+                          <input
+                            type="text"
+                            value={tier.finishing}
+                            onChange={(e) => {
+                              const next = [...productForm.materialSpecTiers];
+                              next[idx] = { ...tier, finishing: e.target.value };
+                              setProductForm({ ...productForm, materialSpecTiers: next });
+                            }}
+                            className="w-full px-2 py-1.5 rounded bg-brand-dark border border-slate-700 text-white text-[11px] focus:border-brand-gold focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[9px] font-mono uppercase text-slate-400 mb-0.5">
+                            Badge Tag
+                          </label>
+                          <input
+                            type="text"
+                            value={tier.badge || ''}
+                            onChange={(e) => {
+                              const next = [...productForm.materialSpecTiers];
+                              next[idx] = { ...tier, badge: e.target.value };
+                              setProductForm({ ...productForm, materialSpecTiers: next });
+                            }}
+                            className="w-full px-2 py-1.5 rounded bg-brand-dark border border-slate-700 text-stone-200 text-[11px] focus:border-brand-gold focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-brand-light/30">

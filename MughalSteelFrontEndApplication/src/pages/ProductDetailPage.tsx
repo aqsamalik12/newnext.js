@@ -145,9 +145,13 @@ export const ProductDetailPage: React.FC = () => {
     setValidationError(null);
   }, [slug]);
 
-  // Material Specification Tier State (4 Admin-editable Rate & Spec Sections)
+  // Material Specification Tier State (4 Admin-editable Rate & Spec Sections — per-product first, global fallback)
+  const productMaterialTiers =
+    product.materialSpecTiers && product.materialSpecTiers.length > 0
+      ? product.materialSpecTiers
+      : pricingConfig.materialSpecTiers;
   const [selectedTierId, setSelectedTierId] = useState<string>('product-base');
-  const activeTier = pricingConfig.materialSpecTiers.find(t => t.id === selectedTierId) || null;
+  const activeTier = productMaterialTiers.find(t => t.id === selectedTierId) || null;
 
   // Sizing validation & dynamic calculations
   const validatedWidth = width > 0 ? width : 1;
@@ -597,7 +601,7 @@ export const ProductDetailPage: React.FC = () => {
                 </button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {pricingConfig.materialSpecTiers.map((tier) => {
+                {productMaterialTiers.map((tier) => {
                   const isSel = selectedTierId === tier.id;
                   return (
                     <button

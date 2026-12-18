@@ -28,7 +28,6 @@ export const WhatIsYourProjectPage: React.FC = () => {
   const navigate = useNavigate();
 
   const { whatIsYourProject, products, pricingConfig, getWhatsAppUrl } = useData();
-  const activeMaterialTiers = pricingConfig.materialSpecTiers;
   const motorPct = pricingConfig.motorAutomationPercent;
   const spikesRate = pricingConfig.antiClimbSpikesPerSqFt;
   const { formatPrice } = useCurrency();
@@ -66,33 +65,170 @@ export const WhatIsYourProjectPage: React.FC = () => {
     }) || null;
   }, [whatIsYourProject, routeCat, searchParams]);
 
-  // 2. Resolve Active Subcategories for the Category
+  // Smart singular/plural matcher so "Front Gate" matches "Front Gates", "gate" matches "Front Gates", etc.
+  const singularize = (s?: string) =>
+    normalize(s)
+      .replace(/\b(gates|railings|grills|doors|stairs|windows|sheds|canopies|structures|partitions)\b/g, (m) =>
+        m.endsWith('ies') ? m.slice(0, -3) + 'y' : m.slice(0, -1)
+      )
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const itemLabelsMatch = (a?: string, b?: string): boolean => {
+    const na = singularize(a);
+    const nb = singularize(b);
+    if (!na || !nb) return false;
+    return na === nb || na.includes(nb) || nb.includes(na);
+  };
+
+  // Convert a Catalog Product into a ProjectDesignItem so Admin-added Products appear directly inside Category → Item
+  const productToDesign = (p: (typeof products)[number], subTitle: string): ProjectDesignItem => {
+    const gallery = [
+      p.frontImage,
+      p.backImage,
+      p.leftSideImage,
+      p.rightSideImage,
+      ...(p.images || [])
+    ]
+      .filter((u): u is string => Boolean(u && u.trim()))
+      .filter((u, idx, arr) => arr.indexOf(u) === idx)
+      .slice(0, 4);
+
+    return {
+      id: p.id,
+      title: p.name,
+      subcategory: subTitle,
+      description: p.description || p.shortDescription || '',
+      image: gallery[0] || FALLBACK_IMAGE_URL,
+      images: gallery,
+      itemType: p.subcategory || p.item || subTitle,
+      productCode: p.productCode || p.sku || 'MSF-PROD',
+      associatedProductId: p.id,
+      associatedProductCode: p.productCode || p.sku,
+      pricePerSqFt: p.pricePerSqFt || p.price || 2500,
+      gaugeSpec: p.gauge || p.materials?.[0] || '14-Gauge Structural Mild Steel',
+      finishSpec: p.coating || p.finishes?.[0] || 'Electrostatic Powder Coat',
+      materials: p.materials,
+      finishes: p.finishes,
+      materialSpecTiers: p.materialSpecTiers,
+      active: true
+    };
+  };
+
+  // 2. Resolve Active Subcategories for the Category (merges WIP subcategories + Tab 2 Items + Catalog Products)
   const categorySubcategories: ProjectSubcategoryItem[] = useMemo(() => {
     if (!activeCategory) return [];
+    const catNorm = normalize(activeCategory.category);
+    const catProducts = products.filter((p) => normalize(p.category) === catNorm);
+
+    const baseSubs: ProjectSubcategoryItem[] = [];
+    const pushOrMergeSub = (sub: ProjectSubcategoryItem) => {
+      const existing = baseSubs.find(
+        (s) => normalize(s.title) === normalize(sub.title) || itemLabelsMatch(s.title, sub.title)
+      );
+      if (!existing) {
+        baseSubs.push(sub);
+      }
+    };
+
     if (activeCategory.subcategories && activeCategory.subcategories.length > 0) {
-      return activeCategory.subcategories.filter(s => s.active !== false);
-    }
-    // Fallback if subcategories not populated: synthesize from designs
-    if (activeCategory.designs && activeCategory.designs.length > 0) {
+      activeCategory.subcategories
+        .filter(s => s.active !== false)
+        .forEach((s) => pushOrMergeSub({ ...s, designs: [...(s.designs || [])] }));
+    } else if (activeCategory.designs && activeCategory.designs.length > 0) {
       const grouped = new Map<string, ProjectDesignItem[]>();
       activeCategory.designs.forEach(d => {
         const key = d.subcategory || d.itemType || 'General Designs';
         if (!grouped.has(key)) grouped.set(key, []);
         grouped.get(key)!.push(d);
       });
-      return Array.from(grouped.entries()).map(([title, designs], idx) => ({
-        id: `synth-sub-${idx}`,
-        title,
-        slug: title.toLowerCase().replace(/[\s&]+/g, '-'),
-        description: `Explore custom fabricated ${title.toLowerCase()} designs for ${activeCategory.category}.`,
-        image: designs[0]?.image || activeCategory.image,
-        displayOrder: idx + 1,
-        active: true,
-        designs
-      }));
+      Array.from(grouped.entries()).forEach(([title, designs], idx) => {
+        pushOrMergeSub({
+          id: `synth-sub-${idx}`,
+          title,
+          slug: title.toLowerCase().replace(/[\s&]+/g, '-'),
+          description: `Explore custom fabricated ${title.toLowerCase()} designs for ${activeCategory.category}.`,
+          image: designs[0]?.image || activeCategory.image,
+          displayOrder: idx + 1,
+          active: true,
+          designs
+        });
+      });
     }
-    return [];
-  }, [activeCategory]);
+
+    // Include Tab 2 Fabrication Items assigned to this Category
+    (pricingConfig.fabricationItems || []).forEach((fab, idx) => {
+      const fabCat = normalize(fab.category);
+      if (fabCat && (fabCat === catNorm || fabCat === 'all categories')) {
+        const matchingProd = catProducts.find(
+          (p) => itemLabelsMatch(p.subcategory || p.item, fab.title) || itemLabelsMatch(p.item, fab.shopItemQuery)
+        );
+        pushOrMergeSub({
+          id: `fab-sub-${fab.id || idx}`,
+          title: fab.title,
+          slug: fab.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+          description: fab.description || `Explore custom fabricated ${fab.title.toLowerCase()} designs for ${activeCategory.category}.`,
+          image: fab.image || matchingProd?.frontImage || matchingProd?.images?.[0] || activeCategory.image,
+          displayOrder: baseSubs.length + 1,
+          active: true,
+          designs: []
+        });
+      }
+    });
+
+    // Include any item type used by Catalog Products in this Category
+    catProducts.forEach((p, idx) => {
+      const label = (p.subcategory || p.item || '').trim();
+      if (!label) return;
+      pushOrMergeSub({
+        id: `prod-sub-${idx}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
+        title: label,
+        slug: label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+        description: `Explore certified ${label.toLowerCase()} catalog products for ${activeCategory.category}.`,
+        image: p.frontImage || p.images?.[0] || activeCategory.image,
+        displayOrder: baseSubs.length + 1,
+        active: true,
+        designs: []
+      });
+    });
+
+    // Attach live matching Catalog Products onto each Subcategory (deduplicated, newest catalog products first)
+    return baseSubs.map((sub) => {
+      const existingDesigns = (sub.designs || []).filter((d) => d.active !== false);
+      const matchingProds = catProducts.filter(
+        (p) => itemLabelsMatch(p.subcategory || p.item, sub.title) || itemLabelsMatch(p.item, sub.title)
+      );
+
+      const seenCodes = new Set<string>();
+      const seenIds = new Set<string>();
+      const merged: ProjectDesignItem[] = [];
+
+      // Put Admin-added Catalog products first so newly added items show immediately at top
+      matchingProds.forEach((p) => {
+        const codeKey = (p.productCode || '').toLowerCase().trim();
+        if (seenIds.has(p.id) || (codeKey && seenCodes.has(codeKey))) return;
+        seenIds.add(p.id);
+        if (codeKey) seenCodes.add(codeKey);
+        merged.push(productToDesign(p, sub.title));
+      });
+
+      existingDesigns.forEach((d) => {
+        const codeKey = (d.associatedProductCode || d.productCode || '').toLowerCase().trim();
+        if (seenIds.has(d.id) || (d.associatedProductId && seenIds.has(d.associatedProductId)) || (codeKey && seenCodes.has(codeKey))) {
+          return;
+        }
+        seenIds.add(d.id);
+        if (codeKey) seenCodes.add(codeKey);
+        merged.push(d);
+      });
+
+      return {
+        ...sub,
+        image: sub.image || merged[0]?.image || activeCategory.image,
+        designs: merged
+      };
+    });
+  }, [activeCategory, products, pricingConfig.fabricationItems]);
 
   // 3. Resolve Active Subcategory
   const activeSubcategory: ProjectSubcategoryItem | null = useMemo(() => {
@@ -104,11 +240,11 @@ export const WhatIsYourProjectPage: React.FC = () => {
       const sNorm = normalize(sub.title);
       const slugNorm = normalize(sub.slug || sub.title.replace(/[\s&]+/g, '-'));
       const idNorm = normalize(sub.id);
-      return sNorm === targetNorm || slugNorm === targetNorm || idNorm === targetNorm;
+      return sNorm === targetNorm || slugNorm === targetNorm || idNorm === targetNorm || itemLabelsMatch(sub.title, target);
     }) || null;
   }, [categorySubcategories, routeSub, searchParams]);
 
-  // 4. Resolve Active Designs in the Subcategory
+  // 4. Resolve Active Designs in the Subcategory (includes merged Catalog Products)
   const subcategoryDesigns: ProjectDesignItem[] = useMemo(() => {
     if (!activeSubcategory) return [];
     if (activeSubcategory.designs && activeSubcategory.designs.length > 0) {
@@ -118,8 +254,8 @@ export const WhatIsYourProjectPage: React.FC = () => {
     if (activeCategory?.designs) {
       return activeCategory.designs.filter(d => 
         (d.subcategoryId && d.subcategoryId === activeSubcategory.id) ||
-        (d.subcategory && normalize(d.subcategory) === normalize(activeSubcategory.title)) ||
-        (d.itemType && normalize(d.itemType) === normalize(activeSubcategory.title))
+        (d.subcategory && itemLabelsMatch(d.subcategory, activeSubcategory.title)) ||
+        (d.itemType && itemLabelsMatch(d.itemType, activeSubcategory.title))
       );
     }
     return [];
@@ -165,7 +301,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
           : 'What Is Your Project? | Mughal Steel Architectural Fabrication',
     description: activeDesign?.description || activeSubcategory?.description || activeCategory?.description || 'Explore custom architectural steel designs, calculate estimated prices, and order directly on WhatsApp.',
     image: activeDesign?.image || activeSubcategory?.image || activeCategory?.image || FALLBACK_IMAGE_URL,
-    url: window.location.pathname
+    url: typeof window !== 'undefined' ? window.location.pathname : '/what-is-your-project'
   });
 
   // =========================================================================
@@ -207,14 +343,26 @@ export const WhatIsYourProjectPage: React.FC = () => {
   // Associated Product helper if design links to one
   const matchedProduct = useMemo(() => {
     if (!activeDesign) return null;
+    if (activeDesign.associatedProductId) {
+      const byId = products.find(p => p.id === activeDesign.associatedProductId || p.slug === activeDesign.associatedProductId);
+      if (byId) return byId;
+    }
     if (activeDesign.associatedProductCode) {
       return products.find(p => p.productCode.toLowerCase() === activeDesign.associatedProductCode?.toLowerCase()) || null;
     }
-    if (activeDesign.associatedProductId) {
-      return products.find(p => p.id === activeDesign.associatedProductId || p.slug === activeDesign.associatedProductId) || null;
-    }
     return null;
   }, [activeDesign, products]);
+
+  // Per-product 4 Material Spec & Rate sections (falls back to global pricingConfig tiers)
+  const activeMaterialTiers = useMemo(() => {
+    if (activeDesign?.materialSpecTiers && activeDesign.materialSpecTiers.length > 0) {
+      return activeDesign.materialSpecTiers;
+    }
+    if (matchedProduct?.materialSpecTiers && matchedProduct.materialSpecTiers.length > 0) {
+      return matchedProduct.materialSpecTiers;
+    }
+    return pricingConfig.materialSpecTiers;
+  }, [activeDesign, matchedProduct, pricingConfig.materialSpecTiers]);
 
   // Material Specification Tier State ('product-base' preserves verified product rate; or 4 reference tiers)
   const [selectedMaterialTierId, setSelectedMaterialTierId] = useState<string>('product-base');

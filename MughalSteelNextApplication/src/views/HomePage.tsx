@@ -3,11 +3,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation } from '@/lib/router';
 import { useData } from '../context/DataContext';
 import { useCurrency } from '../context/CurrencyContext';
-import { 
-  ShieldCheck, Shield, Calculator, ArrowRight, Star, 
+import {
+  ShieldCheck, Shield, Calculator, ArrowRight, Star,
   Sparkles, CheckCircle2, CheckCircle, MessageCircle, MessageSquare, Play, Pause,
-  Sliders, RefreshCw, X, Video, Award, Clock, 
-  MapPin, Check, Heart, Eye, Globe, Compass, 
+  Sliders, RefreshCw, X, Video, Award, Clock,
+  MapPin, Check, Heart, Eye, Globe, Compass,
   Layers, Package, Cog, User as UserIcon, Factory, Hammer,
   Send, Mail, Phone, ChevronLeft, ChevronRight, Quote, Volume2, VolumeX
 } from 'lucide-react';
@@ -71,7 +71,7 @@ export const HomePage: React.FC = () => {
     const area = 50;
     const rate = design.pricePerSqFt || matchedProduct?.pricePerSqFt || 2500;
     const productCode = design.associatedProductCode || matchedProduct?.productCode || 'MSF-001';
-    
+
     addToCart({
       id: `wip-${design.id}-${Date.now()}`,
       productId: design.id,
@@ -127,12 +127,12 @@ export const HomePage: React.FC = () => {
   const matchesProjectCategory = (proj: any, cat: string) => {
     if (!cat || cat === 'All') return true;
     const c = cat.toLowerCase();
-    
+
     // Direct category match
     if (proj.category && proj.category.toLowerCase() === c) return true;
-    
+
     const text = `${proj.title || ''} ${proj.deliverables || ''} ${proj.scope || ''} ${proj.category || ''} ${proj.clientType || ''} ${proj.location || ''} ${proj.description || ''}`.toLowerCase();
-    
+
     if (c === 'housing society') return text.includes('society') || text.includes('housing') || text.includes('ndu') || text.includes('community') || text.includes('institutional');
     if (c === 'modern home') return text.includes('modern') || text.includes('residence') || text.includes('villa') || text.includes('laser');
     if (c === 'classical home') return text.includes('classical') || text.includes('kothi') || text.includes('heritage') || text.includes('wrought');
@@ -143,7 +143,7 @@ export const HomePage: React.FC = () => {
     if (c === 'farm') return text.includes('farm') || text.includes('galvanized') || text.includes('agricultural') || text.includes('cattle');
     if (c === 'small villa') return text.includes('small villa') || text.includes('bahria') || text.includes('slimline') || text.includes('telescopic') || text.includes('villa');
     if (c === 'aluminum & glass') return text.includes('aluminum') || text.includes('glass') || text.includes('pivot') || text.includes('curtain') || text.includes('balustrade');
-    
+
     return text.includes(c);
   };
 
@@ -588,13 +588,14 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="page-home-root w-full bg-brand-dark text-stone-100 font-sans">
-            {/* ======================================================== */}
+
+      {/* ======================================================== */}
       {/* 1. HOME SECTION: FULL-WIDTH CINEMATIC HERO SLIDER        */}
       {/* Slide 0: Glowing Hot Steel Rolling Mill Image            */}
       {/* Slides 1-4: 4 Workshop Fabrication Videos Sequentially  */}
       {/* ======================================================== */}
-      <section 
-        id="home" 
+      <section
+        id="home"
         className="relative scroll-mt-24 w-full min-h-[660px] sm:min-h-[720px] lg:min-h-[760px] xl:h-[88vh] xl:max-h-[890px] overflow-hidden bg-brand-dark flex flex-col justify-between select-none"
         role="region"
         aria-roledescription="carousel"
@@ -607,21 +608,20 @@ export const HomePage: React.FC = () => {
             const isPrev = idx === previousSlide;
 
             return (
-              <div 
+              <div
                 key={slide.id}
                 aria-hidden={!isActive}
                 aria-label={`Slide ${idx + 1} of ${heroSlides.length}: ${slide.title}`}
-                className={`absolute inset-0 w-full h-full transition-opacity duration-1000 ease-in-out motion-reduce:transition-none ${
-                  isActive 
-                    ? 'opacity-100 z-10' 
-                    : isPrev 
-                      ? 'opacity-0 z-0 pointer-events-none' 
+                className={`absolute inset-0 w-full h-full transition-opacity duration-1000 ease-in-out motion-reduce:transition-none ${isActive
+                    ? 'opacity-100 z-10'
+                    : isPrev
+                      ? 'opacity-0 z-0 pointer-events-none'
                       : 'opacity-0 -z-10 pointer-events-none'
-                }`}
+                  }`}
               >
                 {slide.type === 'image' ? (
                   <div className="relative w-full h-full overflow-hidden bg-brand-dark">
-                    <img 
+                    <img
                       src={slide.src}
                       alt={slide.title}
                       onError={handleImageError}
@@ -652,10 +652,10 @@ export const HomePage: React.FC = () => {
                       ) : (
                         <div className="w-full h-full bg-black">
                           {slide.poster && (
-                            <img 
-                              src={slide.poster} 
-                              alt="" 
-                              className="w-full h-full object-cover object-center filter brightness-[0.92] contrast-[1.05]" 
+                            <img
+                              src={slide.poster}
+                              alt=""
+                              className="w-full h-full object-cover object-center filter brightness-[0.92] contrast-[1.05]"
                             />
                           )}
                         </div>
@@ -687,7 +687,7 @@ export const HomePage: React.FC = () => {
         </div>
 
         {/* Desktop Navigation Arrows (Right Arrow only on wide desktop to prevent any left text overlap) */}
-        <button 
+        <button
           onClick={nextSlide}
           aria-label="Next Slide"
           className="hidden xl:flex absolute right-4 lg:right-6 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full bg-black/40 hover:bg-black/75 border border-white/20 hover:border-brand-gold text-white hover:text-brand-gold items-center justify-center backdrop-blur-md transition-all shadow-xl hover:scale-110 active:scale-95 cursor-pointer"
@@ -698,11 +698,11 @@ export const HomePage: React.FC = () => {
         {/* Hero Content Area: Aligned Flush to the Left Edge of the Screen */}
         <div className="relative z-20 w-full px-3 sm:px-5 md:px-6 lg:pl-8 lg:pr-6 xl:pl-10 flex-1 flex flex-col justify-center py-6 sm:py-8 lg:py-10">
           <div className="w-full max-w-md sm:max-w-lg lg:max-w-[420px] xl:max-w-[450px] text-left">
-            
+
             {currentSlide === 0 ? (
               // Intro Video Slide: Clean Left Column Layout bounded by black shadow
               <div className="border-l-2 sm:border-l-[3px] border-brand-gold pl-3 sm:pl-4 space-y-2 sm:space-y-2.5">
-                
+
                 {/* Brand Hero Heading */}
                 <div className="space-y-0.5">
                   {isCustomHeroBadge && (
@@ -745,14 +745,14 @@ export const HomePage: React.FC = () => {
 
                 {/* Action Buttons: primaired by Admin -> Global Settings -> Homepage Hero */}
                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <Link 
+                  <Link
                     to={heroSlides[0].ctaLink}
                     className="inline-flex items-center justify-center bg-brand-gold hover:bg-[#d8ad56] text-stone-950 font-heading font-bold text-xs px-4 sm:px-5 py-2 rounded-md shadow-lg hover:shadow-[0_0_20px_rgba(204,160,75,0.4)] transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
                   >
                     <span>{heroSlides[0].ctaText}</span>
                   </Link>
 
-                  <Link 
+                  <Link
                     to={heroSlides[0].secondaryLink}
                     className="inline-flex items-center justify-center bg-black/60 hover:bg-black/85 text-white border border-stone-400/80 hover:border-white font-heading font-medium text-xs px-4 sm:px-5 py-2 rounded-md backdrop-blur-md shadow-lg transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
                   >
@@ -762,7 +762,7 @@ export const HomePage: React.FC = () => {
 
                 {/* Direct Call Number Placed Directly UNDER the Explore Projects Buttons Section */}
                 <div className="pt-0.5">
-                  <a 
+                  <a
                     href={heroPhoneHref}
                     className="inline-flex items-center gap-1.5 text-white hover:text-brand-gold font-heading font-bold text-xs tracking-wider py-0.5 transition-colors drop-shadow group"
                   >
@@ -816,7 +816,7 @@ export const HomePage: React.FC = () => {
             ) : (
               // Video Slides: Active Project Headline & Dynamic Info
               <div className="border-l-2 sm:border-l-[3px] border-brand-gold pl-3 sm:pl-4 space-y-2 sm:space-y-2.5">
-                
+
                 {/* Top: Welcome to */}
                 <div className="space-y-0.5">
                   <p className="text-white text-sm sm:text-base lg:text-lg font-heading font-medium tracking-wide drop-shadow">
@@ -856,15 +856,15 @@ export const HomePage: React.FC = () => {
 
                 {/* Action Buttons */}
                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                  <Link 
-                    to="/projects" 
+                  <Link
+                    to="/projects"
                     className="inline-flex items-center justify-center bg-brand-gold hover:bg-[#d8ad56] text-stone-950 font-heading font-bold text-xs px-4 sm:px-5 py-2 rounded-md shadow-lg hover:shadow-[0_0_20px_rgba(204,160,75,0.4)] transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
                   >
                     <span>Explore Projects</span>
                   </Link>
 
-                  <Link 
-                    to="/quote" 
+                  <Link
+                    to="/quote"
                     className="inline-flex items-center justify-center bg-black/60 hover:bg-black/85 text-white border border-stone-400/80 hover:border-white font-heading font-medium text-xs px-4 sm:px-5 py-2 rounded-md backdrop-blur-md shadow-lg transition-all transform hover:-translate-y-0.5 active:translate-y-0 cursor-pointer"
                   >
                     <span>Get a Free Quote</span>
@@ -873,7 +873,7 @@ export const HomePage: React.FC = () => {
 
                 {/* Direct Call Number Placed Directly UNDER the Explore Projects Buttons Section */}
                 <div className="pt-0.5">
-                  <a 
+                  <a
                     href="tel:03232082089"
                     className="inline-flex items-center gap-1.5 text-white hover:text-brand-gold font-heading font-bold text-xs tracking-wider py-0.5 transition-colors drop-shadow group"
                   >
@@ -891,7 +891,7 @@ export const HomePage: React.FC = () => {
 
         {/* Bottom Pagination Bar: Centered Circular Dots with Prev/Next Controls • • ⦿ • • */}
         <div className="relative z-30 w-full pb-2.5 sm:pb-3 flex items-center justify-center gap-3 sm:gap-4">
-          <button 
+          <button
             onClick={prevSlide}
             aria-label="Previous Slide"
             className="w-8 h-8 rounded-full bg-black/60 hover:bg-brand-gold text-white hover:text-stone-950 border border-white/20 hover:border-brand-gold flex items-center justify-center backdrop-blur-md transition-all shadow-lg hover:scale-105 active:scale-95 cursor-pointer"
@@ -924,7 +924,7 @@ export const HomePage: React.FC = () => {
             })}
           </div>
 
-          <button 
+          <button
             onClick={nextSlide}
             aria-label="Next Slide"
             className="w-8 h-8 rounded-full bg-black/60 hover:bg-brand-gold text-white hover:text-stone-950 border border-white/20 hover:border-brand-gold flex items-center justify-center backdrop-blur-md transition-all shadow-lg hover:scale-105 active:scale-95 cursor-pointer"
@@ -979,7 +979,7 @@ export const HomePage: React.FC = () => {
       {/* Floating Live Workshop & Engineering Credentials Ribbon */}
       <div className="w-full bg-[#080D17] border-b border-brand-light/50 py-5 px-4 sm:px-6 lg:px-8">
         <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-4">
-          
+
           {/* Card 1: Active Workshop Floor */}
           <div className="bg-brand-navy/60 hover:bg-brand-navy border border-brand-light/70 hover:border-brand-gold/60 p-4 rounded-xl shadow-lg flex items-center gap-3.5 transition-all group">
             <div className="relative flex items-center justify-center shrink-0">
@@ -1032,11 +1032,11 @@ export const HomePage: React.FC = () => {
       <section id="what-is-your-project" className="cv-auto scroll-mt-24 w-full bg-brand-dark border-b border-brand-light/40 py-16 md:py-24 relative">
         <div id="products" className="absolute -top-24 left-0 pointer-events-none" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          
+
           {/* INTERACTIVE "WHAT IS YOUR PROJECT?" CATEGORIES ONLY */}
           <div className="bg-gradient-to-b from-brand-navy/90 to-[#070D18] border border-brand-gold/40 rounded-2xl p-6 sm:p-8 space-y-6 shadow-2xl relative overflow-hidden">
             <div className="absolute -top-24 -right-24 w-72 h-72 bg-brand-gold/10 rounded-full blur-3xl pointer-events-none" />
-            
+
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-brand-light/40 pb-5">
               <div className="space-y-1">
                 <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-heading font-black uppercase tracking-widest rounded-full shadow-sm">
@@ -1089,12 +1089,12 @@ export const HomePage: React.FC = () => {
                       className="group rounded-xl border text-left transition-all duration-300 cursor-pointer flex flex-col justify-between relative overflow-hidden card-interactive bg-[#0B1322]/90 hover:bg-[#101B30] border-slate-700/60 text-stone-200 hover:border-brand-gold/80"
                     >
                       <div className="relative aspect-[16/10] w-full overflow-hidden bg-black/80">
-                        <img 
-                          src={item.image || FALLBACK_IMAGE_URL} 
-                          alt={item.category} 
+                        <img
+                          src={item.image || FALLBACK_IMAGE_URL}
+                          alt={item.category}
                           loading="lazy"
                           onError={handleImageError}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-[#0B1322] via-[#0B1322]/30 to-transparent" />
                         <div className="absolute top-1.5 right-1.5">
@@ -1138,7 +1138,7 @@ export const HomePage: React.FC = () => {
       <section id="projects" className="cv-auto scroll-mt-24 w-full bg-[#080D17] border-b border-brand-light/40 py-20 md:py-24 relative">
         <div id="portfolio" className="absolute -top-24 left-0 pointer-events-none" />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          
+
           {/* Section Header */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-brand-light/40 pb-6">
             <div className="space-y-2">
@@ -1158,7 +1158,7 @@ export const HomePage: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-3 shrink-0">
-              <Link 
+              <Link
                 to="/portfolio"
                 className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1.5 uppercase tracking-wider bg-black/60 px-4 py-2.5 rounded-lg border border-brand-gold/40 shadow-md hover:border-brand-gold transition"
               >
@@ -1227,11 +1227,10 @@ export const HomePage: React.FC = () => {
                 <button
                   key={tab.id}
                   onClick={() => setPortfolioStatusTab(tab.id as any)}
-                  className={`px-5 py-2.5 rounded-lg font-heading font-bold text-xs uppercase tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer card-interactive ${
-                    isActive
+                  className={`px-5 py-2.5 rounded-lg font-heading font-bold text-xs uppercase tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer card-interactive ${isActive
                       ? 'bg-brand-gold text-brand-dark shadow-[0_0_20px_rgba(204,160,75,0.4)] scale-105'
                       : 'bg-brand-navy/80 border border-brand-light/60 text-stone-300 hover:border-brand-gold/60 hover:text-brand-gold'
-                  }`}
+                    }`}
                 >
                   <span className={`w-2 h-2 rounded-full ${tab.id === 'ongoing' ? 'bg-amber-400 animate-pulse' : tab.id === 'completed' ? 'bg-emerald-400' : 'bg-brand-gold'}`} />
                   <span>{tab.label}</span>
@@ -1258,7 +1257,7 @@ export const HomePage: React.FC = () => {
                 </button>
               )}
             </div>
-            
+
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-2.5 px-3 bg-brand-dark rounded-xl border border-brand-light/50 shadow-inner">
               {['All', ...activeCategories.map(c => c.name)].map((catName) => {
                 const isSelected = selectedProjectCategory.toLowerCase() === catName.toLowerCase();
@@ -1267,11 +1266,10 @@ export const HomePage: React.FC = () => {
                     key={`proj-nav-${catName}`}
                     type="button"
                     onClick={() => setSelectedProjectCategory(catName)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-heading font-bold uppercase transition-all whitespace-nowrap cursor-pointer shrink-0 card-interactive ${
-                      isSelected
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-heading font-bold uppercase transition-all whitespace-nowrap cursor-pointer shrink-0 card-interactive ${isSelected
                         ? 'bg-brand-gold text-brand-dark shadow-[0_0_15px_rgba(204,160,75,0.4)] font-black scale-105'
                         : 'bg-[#080D18] text-slate-300 hover:text-white border border-brand-light/60 hover:border-brand-gold/60'
-                    }`}
+                      }`}
                   >
                     {catName}
                   </button>
@@ -1303,22 +1301,22 @@ export const HomePage: React.FC = () => {
                 {filteredProjects.map((proj) => {
                   const isOngoing = (proj.status || '').toLowerCase() === 'ongoing';
                   return (
-                    <div 
+                    <div
                       key={`proj-card-${proj.id}`}
                       className="group bg-brand-navy border border-brand-light/60 rounded-xl overflow-hidden hover:border-brand-gold transition-all duration-300 shadow-2xl flex flex-col justify-between card-interactive"
                     >
                       {/* Image Header with Status Tag */}
                       <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                        <img 
-                          src={proj.image || (proj as any).coverImage || FALLBACK_IMAGE_URL} 
+                        <img
+                          src={proj.image || (proj as any).coverImage || FALLBACK_IMAGE_URL}
                           alt={proj.title}
                           loading="lazy"
                           decoding="async"
                           onError={handleImageError}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" 
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                        
+
                         {/* Location Tag */}
                         <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-stone-200">
                           <span className="text-[11px] font-mono font-bold text-brand-gold flex items-center gap-1 drop-shadow">
@@ -1337,7 +1335,7 @@ export const HomePage: React.FC = () => {
                           <h3 className="font-heading font-black text-sm sm:text-base text-stone-100 group-hover:text-brand-gold transition-colors uppercase leading-snug">
                             {proj.title}
                           </h3>
-                          
+
                           {/* Specs Box */}
                           <div className="bg-black/50 border border-brand-light/40 p-2.5 rounded-lg space-y-1 text-[11px] font-sans">
                             <div className="flex items-start gap-1.5 text-stone-200">
@@ -1385,7 +1383,7 @@ export const HomePage: React.FC = () => {
 
           {/* Bottom Action Strip */}
           <div className="flex flex-wrap items-center justify-center gap-4 pt-4 border-t border-brand-light/30">
-            <Link 
+            <Link
               to={selectedProjectCategory !== 'All' ? `/portfolio?category=${encodeURIComponent(selectedProjectCategory)}` : '/portfolio'}
               className="btn-gold text-xs py-3 px-8 uppercase font-bold tracking-wider shadow-lg"
             >
@@ -1412,7 +1410,7 @@ export const HomePage: React.FC = () => {
       {/* ======================================================== */}
       <section id="reviews" className="cv-auto scroll-mt-24 w-full bg-brand-dark border-b border-brand-light/40 py-20 md:py-24">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          
+
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-brand-light/40 pb-6">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-heading font-black uppercase tracking-widest rounded-full shadow-sm">
@@ -1489,7 +1487,7 @@ export const HomePage: React.FC = () => {
             const currentRev = clientReviews[activeReviewIndex % clientReviews.length];
 
             return (
-              <div 
+              <div
                 className="space-y-8"
                 onMouseEnter={() => setIsReviewsPaused(true)}
                 onMouseLeave={() => setIsReviewsPaused(false)}
@@ -1497,12 +1495,12 @@ export const HomePage: React.FC = () => {
                 {/* Spotlight Featured Testimonial Card */}
                 <div className="relative bg-brand-navy border border-brand-light/70 hover:border-brand-gold/60 rounded-2xl overflow-hidden shadow-2xl transition-all duration-500 card-interactive">
                   <div className="grid grid-cols-1 lg:grid-cols-12 items-center">
-                    
+
                     {/* Left: Project Installation Photo with Overlay */}
                     <div className="lg:col-span-5 relative aspect-[16/11] lg:aspect-auto lg:h-full min-h-[260px] bg-black overflow-hidden">
-                      <img 
-                        src={currentRev.image || FALLBACK_IMAGE_URL} 
-                        alt={currentRev.project} 
+                      <img
+                        src={currentRev.image || FALLBACK_IMAGE_URL}
+                        alt={currentRev.project}
                         onError={handleImageError}
                         className="w-full h-full object-cover animate-fade-in filter contrast-105"
                       />
@@ -1580,11 +1578,10 @@ export const HomePage: React.FC = () => {
                       <button
                         key={idx}
                         onClick={() => setActiveReviewIndex(idx)}
-                        className={`text-left p-3 rounded-lg border transition-all duration-300 cursor-pointer ${
-                          isActive 
-                            ? 'bg-brand-medium border-brand-gold shadow-glow-gold' 
+                        className={`text-left p-3 rounded-lg border transition-all duration-300 cursor-pointer ${isActive
+                            ? 'bg-brand-medium border-brand-gold shadow-glow-gold'
                             : 'bg-brand-navy/60 border-brand-light/50 hover:border-brand-gold/50 opacity-70 hover:opacity-100'
-                        }`}
+                          }`}
                       >
                         <p className={`text-xs font-heading font-bold truncate ${isActive ? 'text-brand-gold' : 'text-stone-200'}`}>
                           {rev.name}
@@ -1628,7 +1625,7 @@ export const HomePage: React.FC = () => {
           </div>
 
           <div className="flex justify-center pt-2">
-            <Link 
+            <Link
               to="/reviews"
               className="btn-outline text-xs py-3 px-8 uppercase font-bold tracking-wider"
             >
@@ -1645,7 +1642,7 @@ export const HomePage: React.FC = () => {
       {/* ======================================================== */}
       <section id="services" className="cv-auto scroll-mt-24 w-full bg-[#080D17] border-b border-brand-light/40 py-20 md:py-24">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          
+
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-brand-light/40 pb-6">
             <div className="space-y-2">
               <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-heading font-black uppercase tracking-widest rounded-full shadow-sm">
@@ -1663,8 +1660,8 @@ export const HomePage: React.FC = () => {
               </p>
             </div>
 
-            <Link 
-              to="/services" 
+            <Link
+              to="/services"
               className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1.5 uppercase tracking-wider bg-black/60 px-4 py-2.5 rounded-lg border border-brand-gold/40 shadow-md hover:border-brand-gold transition shrink-0"
             >
               <span>View All Services</span>
@@ -1883,7 +1880,7 @@ export const HomePage: React.FC = () => {
 
             return (
               <div className="space-y-8">
-                
+
                 {/* 6 Tabs for Quick Selection */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
                   {allServicesList.map((srv, idx) => {
@@ -1892,20 +1889,17 @@ export const HomePage: React.FC = () => {
                       <button
                         key={srv.id}
                         onClick={() => setActiveServiceTab(idx)}
-                        className={`p-3 rounded-xl border text-left transition-all duration-300 flex flex-col justify-between cursor-pointer card-interactive ${
-                          isSelected
+                        className={`p-3 rounded-xl border text-left transition-all duration-300 flex flex-col justify-between cursor-pointer card-interactive ${isSelected
                             ? 'bg-gradient-to-b from-brand-medium to-brand-navy border-brand-gold shadow-[0_0_20px_rgba(204,160,75,0.3)]'
                             : 'bg-black/40 border-brand-light/40 hover:border-brand-gold/50 opacity-75 hover:opacity-100'
-                        }`}
+                          }`}
                       >
-                        <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded self-start ${
-                          isSelected ? 'bg-brand-gold text-brand-dark' : 'bg-stone-800 text-stone-300'
-                        }`}>
+                        <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded self-start ${isSelected ? 'bg-brand-gold text-brand-dark' : 'bg-stone-800 text-stone-300'
+                          }`}>
                           {srv.badge}
                         </span>
-                        <span className={`font-heading font-black text-xs uppercase tracking-wider mt-2 line-clamp-1 ${
-                          isSelected ? 'text-brand-gold' : 'text-stone-200'
-                        }`}>
+                        <span className={`font-heading font-black text-xs uppercase tracking-wider mt-2 line-clamp-1 ${isSelected ? 'text-brand-gold' : 'text-stone-200'
+                          }`}>
                           {srv.shortTitle}
                         </span>
                       </button>
@@ -1916,19 +1910,19 @@ export const HomePage: React.FC = () => {
                 {/* FEATURED SERVICE PROMINENT LARGE PICTURE SHOWCASE (Split-Screen Layout) */}
                 <div className="bg-gradient-to-br from-brand-navy/95 to-[#060A12] border border-brand-gold/60 rounded-2xl overflow-hidden shadow-2xl transition-all duration-500 card-interactive">
                   <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-                    
+
                     {/* LEFT / TOP: LARGE HIGH-RESOLUTION ARCHITECTURAL PHOTOGRAPH */}
                     <div className="lg:col-span-6 relative aspect-[16/10] lg:aspect-auto lg:h-full min-h-[360px] sm:min-h-[440px] bg-black overflow-hidden group">
-                      <img 
-                        src={activeService.image} 
-                        alt={activeService.title} 
+                      <img
+                        src={activeService.image}
+                        alt={activeService.title}
                         loading="lazy"
                         decoding="async"
                         onError={handleImageError}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 filter contrast-[1.04]"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent pointer-events-none" />
-                      
+
                       {/* Top Badges */}
                       <div className="absolute top-4 left-4 flex flex-wrap items-center gap-2">
                         <span className="bg-brand-dark/95 text-brand-gold border border-brand-gold/60 text-[10px] font-mono font-bold px-3 py-1 rounded shadow-lg uppercase">
@@ -2013,7 +2007,7 @@ export const HomePage: React.FC = () => {
                           >
                             <span>View Full Specifications</span>
                           </button>
-                          
+
                           <Link
                             to={activeService.categoryLink}
                             className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1 uppercase"
@@ -2050,19 +2044,18 @@ export const HomePage: React.FC = () => {
                           // smooth scroll to top of service showcase
                           document.getElementById('services')?.scrollIntoView({ behavior: 'smooth' });
                         }}
-                        className={`group bg-brand-navy border rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-300 shadow-xl cursor-pointer card-interactive ${
-                          isSelected ? 'border-brand-gold shadow-glow-gold' : 'border-brand-light/60 hover:border-brand-gold/60'
-                        }`}
+                        className={`group bg-brand-navy border rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-300 shadow-xl cursor-pointer card-interactive ${isSelected ? 'border-brand-gold shadow-glow-gold' : 'border-brand-light/60 hover:border-brand-gold/60'
+                          }`}
                       >
                         {/* Service Large Image Thumbnail */}
                         <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                          <img 
-                            src={srv.image} 
+                          <img
+                            src={srv.image}
                             alt={srv.title}
                             loading="lazy"
                             decoding="async"
                             onError={handleImageError}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                           />
                           <div className="absolute top-2.5 left-2.5 bg-black/80 text-brand-gold text-[10px] font-mono font-bold px-2 py-0.5 rounded border border-brand-gold/40">
                             {srv.badge}
@@ -2102,15 +2095,15 @@ export const HomePage: React.FC = () => {
       {/* ======================================================== */}
       {/* 7. ABOUT SECTION: 30+ YEARS HERITAGE & WORKFLOW           */}
       {/* ======================================================== */}
-      <section 
-        id="about" 
+      <section
+        id="about"
         className="cv-auto scroll-mt-24 w-full relative border-b border-brand-light/40 py-20 md:py-28 bg-cover bg-center bg-no-repeat overflow-hidden"
         style={{
           backgroundImage: `linear-gradient(to bottom, rgba(5,8,14,0.30), rgba(5,8,14,0.45)), url('/mughal-luxury-architectural-villa.jpg')`
         }}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14 relative z-10">
-          
+
           {/* Header */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-white/20 pb-5 bg-black/55 backdrop-blur-md p-6 rounded-2xl border">
             <div className="space-y-1">
@@ -2178,13 +2171,13 @@ export const HomePage: React.FC = () => {
 
             <div className="lg:col-span-6">
               <div className="relative rounded-2xl overflow-hidden border border-brand-gold/60 shadow-2xl bg-black aspect-[16/10] group">
-                <img 
-                  src="/mughal-steel-workshop-master.jpg" 
-                  alt="Mughal Steel Dedicated Fabrication Yard - High Court Road Rawalpindi" 
+                <img
+                  src="/mughal-steel-workshop-master.jpg"
+                  alt="Mughal Steel Dedicated Fabrication Yard - High Court Road Rawalpindi"
                   loading="lazy"
                   decoding="async"
                   onError={handleImageError}
-                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700" 
+                  className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/25 to-transparent flex flex-col justify-end p-5 sm:p-6">
                   <span className="text-xs font-mono font-bold text-brand-gold bg-black/90 px-3 py-1 rounded border border-brand-gold/50 self-start">
@@ -2211,7 +2204,7 @@ export const HomePage: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
               {scopeSteps.map((step, idx) => (
-                <div 
+                <div
                   key={idx}
                   className="bg-brand-navy border border-brand-light/60 p-3.5 rounded-lg flex flex-col justify-between space-y-2 shadow-md group hover:border-brand-gold transition-all"
                 >
@@ -2247,7 +2240,7 @@ export const HomePage: React.FC = () => {
       {/* ======================================================== */}
       <section id="contact" className="cv-auto scroll-mt-24 w-full bg-[#080D17] border-b border-brand-light/40 py-16 md:py-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-          
+
           {/* Section Header */}
           <div className="text-center max-w-3xl mx-auto space-y-2">
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[11px] font-heading font-black uppercase tracking-widest rounded-sm">
@@ -2263,13 +2256,13 @@ export const HomePage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            
+
             {/* Left: Quick Quote & Consultation Form */}
             <div className="lg:col-span-6">
-              <form 
-                action={settings?.formspreeEndpoint || 'https://formspree.io/f/mppzrorn'} 
-                method="POST" 
-                onSubmit={handleQuickQuoteSubmit} 
+              <form
+                action={settings?.formspreeEndpoint || 'https://formspree.io/f/mppzrorn'}
+                method="POST"
+                onSubmit={handleQuickQuoteSubmit}
                 className="bg-brand-navy border border-brand-gold/40 p-6 sm:p-8 rounded-lg space-y-4 shadow-2xl"
               >
                 <div className="border-b border-brand-light pb-3 flex items-center justify-between">
@@ -2288,7 +2281,7 @@ export const HomePage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
                     <label className="block text-slate-400 mb-1 font-bold">Your Name *</label>
-                    <input 
+                    <input
                       type="text" required placeholder="e.g. Ali Khan"
                       value={quoteName} onChange={(e) => setQuoteName(e.target.value)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none"
@@ -2296,7 +2289,7 @@ export const HomePage: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-slate-400 mb-1 font-bold">Phone Number *</label>
-                    <input 
+                    <input
                       type="tel" required placeholder="e.g. 0300 1234567"
                       value={quotePhone} onChange={(e) => setQuotePhone(e.target.value)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none"
@@ -2307,7 +2300,7 @@ export const HomePage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
                     <label className="block text-slate-400 mb-1 font-bold">Project Category</label>
-                    <select 
+                    <select
                       value={quoteCategory} onChange={(e) => setQuoteCategory(e.target.value)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none"
                     >
@@ -2318,7 +2311,7 @@ export const HomePage: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-slate-400 mb-1 font-bold">Fabrication Item</label>
-                    <select 
+                    <select
                       value={quoteItem} onChange={(e) => setQuoteItem(e.target.value)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none"
                     >
@@ -2334,7 +2327,7 @@ export const HomePage: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div>
                     <label className="block text-slate-400 mb-1 font-bold">Width (Feet)</label>
-                    <input 
+                    <input
                       type="number" step="0.5" min="2" max="50"
                       value={quoteWidth} onChange={(e) => setQuoteWidth(parseFloat(e.target.value) || 0)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none font-mono"
@@ -2342,7 +2335,7 @@ export const HomePage: React.FC = () => {
                   </div>
                   <div>
                     <label className="block text-slate-400 mb-1 font-bold">Height (Feet)</label>
-                    <input 
+                    <input
                       type="number" step="0.5" min="2" max="30"
                       value={quoteHeight} onChange={(e) => setQuoteHeight(parseFloat(e.target.value) || 0)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none font-mono"
@@ -2350,7 +2343,7 @@ export const HomePage: React.FC = () => {
                   </div>
                 </div>
 
-                <button 
+                <button
                   type="submit"
                   className="btn-gold w-full py-3.5 text-center justify-center font-bold text-xs uppercase tracking-wider shadow-lg flex items-center gap-2"
                 >
@@ -2383,8 +2376,8 @@ export const HomePage: React.FC = () => {
                     <a href={getWhatsAppUrl('Hello Mughal Steel, I would like to inquire about steel fabrication services.')} target="_blank" rel="noopener noreferrer" className="hover:underline flex items-center gap-1 text-emerald-400">💬 {settings.whatsappNumber}</a>
                   )}
                   {settings?.email && (
-                    <a 
-                      href={`mailto:${settings.email}?subject=Website%20Inquiry%20%E2%80%93%20Mughal%20Steel%20Fabrication`} 
+                    <a
+                      href={`mailto:${settings.email}?subject=Website%20Inquiry%20%E2%80%93%20Mughal%20Steel%20Fabrication`}
                       onClick={(e) => { e.preventDefault(); openDirectEmail(settings.email); }}
                       className="hover:underline flex items-center gap-1 text-stone-200 hover:text-brand-gold transition-colors cursor-pointer"
                       title="Send Email to Mughal Steel"
@@ -2412,7 +2405,7 @@ export const HomePage: React.FC = () => {
 
               {/* Map CTA Actions */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                <a 
+                <a
                   href={getGoogleMapsDirectionsUrl(settings)}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -2422,7 +2415,7 @@ export const HomePage: React.FC = () => {
                   <span>Open in Google Maps</span>
                 </a>
 
-                <a 
+                <a
                   href={`mailto:${settings?.email || 'mughalsteelfabrication51@gmail.com'}?subject=Website%20Inquiry%20%E2%80%93%20Mughal%20Steel%20Fabrication`}
                   onClick={(e) => { e.preventDefault(); openDirectEmail(settings?.email); }}
                   className="btn-outline text-xs py-2.5 text-center justify-center font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
@@ -2453,7 +2446,7 @@ export const HomePage: React.FC = () => {
                   Write a Client Review
                 </h3>
               </div>
-              <button 
+              <button
                 onClick={() => setShowReviewModal(false)}
                 className="p-1.5 text-slate-400 hover:text-white rounded hover:bg-brand-medium"
               >
@@ -2468,7 +2461,7 @@ export const HomePage: React.FC = () => {
                 <p className="text-xs text-emerald-300">Your review has been published.</p>
               </div>
             ) : (
-              <form 
+              <form
                 onSubmit={async (e) => {
                   e.preventDefault();
                   if (!newReviewName.trim() || !newReviewText.trim()) return;
@@ -2494,7 +2487,7 @@ export const HomePage: React.FC = () => {
               >
                 <div>
                   <label className="block text-slate-300 font-bold mb-1">Your Name *</label>
-                  <input 
+                  <input
                     type="text" required value={newReviewName} onChange={(e) => setNewReviewName(e.target.value)}
                     placeholder="e.g. Farhan Tariq"
                     className="w-full bg-brand-dark border border-brand-light rounded p-2.5 text-stone-100 focus:border-brand-gold outline-none"
@@ -2504,7 +2497,7 @@ export const HomePage: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="block text-slate-300 font-bold mb-1">City / Location</label>
-                    <input 
+                    <input
                       type="text" value={newReviewCity} onChange={(e) => setNewReviewCity(e.target.value)}
                       placeholder="e.g. Rawalpindi / DHA"
                       className="w-full bg-brand-dark border border-brand-light rounded p-2.5 text-stone-100 focus:border-brand-gold outline-none"
@@ -2527,14 +2520,14 @@ export const HomePage: React.FC = () => {
 
                 <div>
                   <label className="block text-slate-300 font-bold mb-1">Your Feedback *</label>
-                  <textarea 
+                  <textarea
                     rows={3} required value={newReviewText} onChange={(e) => setNewReviewText(e.target.value)}
                     placeholder="Share your experience with fabrication quality, timeline or installation..."
                     className="w-full bg-brand-dark border border-brand-light rounded p-2.5 text-stone-100 focus:border-brand-gold outline-none"
                   />
                 </div>
 
-                <button 
+                <button
                   type="submit"
                   className="btn-gold w-full py-3 text-center justify-center font-bold text-xs uppercase tracking-wider"
                 >
@@ -2549,14 +2542,14 @@ export const HomePage: React.FC = () => {
       {/* VIDEO SHOWCASE MODAL PLAYER (SMOOTH 60 FPS BUFFERED) */}
       {/* ======================================================== */}
       {activeVideoModal && (
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-in fade-in duration-200"
           onClick={() => {
             setActiveVideoModal(null);
             setIsVideoBuffering(false);
           }}
         >
-          <div 
+          <div
             className="relative w-full max-w-4xl bg-[#080D18] border border-brand-gold/50 rounded-2xl overflow-hidden shadow-2xl space-y-4 p-4 sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
@@ -2611,7 +2604,7 @@ export const HomePage: React.FC = () => {
                     if (e.currentTarget.currentTime < 3) {
                       e.currentTarget.currentTime = 3;
                     }
-                  } catch (err) {}
+                  } catch (err) { }
                 }}
                 onWaiting={() => setIsVideoBuffering(true)}
                 onPlaying={() => setIsVideoBuffering(false)}
@@ -2638,11 +2631,11 @@ export const HomePage: React.FC = () => {
       {/* COMPREHENSIVE PROFESSIONAL SERVICE DETAIL MODAL (COMPACT & CENTERED) */}
       {/* ======================================================== */}
       {activeServiceModal && (
-        <div 
+        <div
           className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-sm animate-in fade-in duration-200"
           onClick={() => setActiveServiceModal(null)}
         >
-          <div 
+          <div
             className="relative w-full max-w-3xl bg-brand-navy border border-brand-gold/50 rounded-xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
@@ -2674,14 +2667,14 @@ export const HomePage: React.FC = () => {
 
             {/* Modal Scrollable Body */}
             <div className="overflow-y-auto p-4 space-y-3 flex-1">
-              
+
               {/* Service Banner Image */}
               <div className="relative h-44 sm:h-56 w-full rounded-lg overflow-hidden border border-brand-light shadow-lg">
-                <img 
-                  src={activeServiceModal.image || FALLBACK_IMAGE_URL} 
+                <img
+                  src={activeServiceModal.image || FALLBACK_IMAGE_URL}
                   alt={activeServiceModal.title}
                   onError={handleImageError}
-                  className="w-full h-full object-cover" 
+                  className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-brand-navy via-black/30 to-transparent" />
                 <div className="absolute bottom-2 left-3 right-3 flex items-center justify-between">
@@ -2696,7 +2689,7 @@ export const HomePage: React.FC = () => {
 
               {/* Engineering Specs & Deliverables Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-stone-200">
-                
+
                 {/* Left Column: Full Description & Turnkey Workflow */}
                 <div className="space-y-3">
                   <div className="bg-brand-dark p-3 rounded-lg border border-brand-light/60 space-y-1.5">

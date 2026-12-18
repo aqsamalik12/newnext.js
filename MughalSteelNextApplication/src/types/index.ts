@@ -99,6 +99,7 @@ export interface Product {
   availability?: string;
   style?: string;
   application?: string;
+  materialSpecTiers?: AdminMaterialTier[];
   createdAt?: string;
   reviews?: Review[];
 }
@@ -424,6 +425,7 @@ export interface ProjectDesignItem {
   finishes?: string[];
   features?: string[];
   customizationOptions?: string[];
+  materialSpecTiers?: AdminMaterialTier[];
   displayOrder?: number;
   active?: boolean;
 }
@@ -650,6 +652,7 @@ export interface AdminFabricationItem {
   urdu: string;
   description: string;
   shopItemQuery: string;
+  category?: string;
   image?: string;
 }
 

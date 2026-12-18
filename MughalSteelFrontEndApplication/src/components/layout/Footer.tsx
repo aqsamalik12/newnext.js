@@ -7,7 +7,14 @@ import { handleImageError } from '../../utils/imageFallback';
 import { getGoogleMapsDirectionsUrl } from '../../utils/mapsHelper';
 
 export const Footer: React.FC = () => {
-  const { getWhatsAppUrl, settings } = useData();
+  const { getWhatsAppUrl, settings, whatIsYourProject } = useData();
+
+  const toCategorySlug = (cat: string) =>
+    cat
+      .toLowerCase()
+      .replace(/[\s&]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '');
 
   const whatsappDirect = getWhatsAppUrl(
     'Hello Mughal Steel Fabrication, I would like to inquire about steel fabrication services and get a price estimate.'
@@ -149,52 +156,53 @@ export const Footer: React.FC = () => {
             </div>
           </div>
 
-          {/* Column 2: Quick Links (2.5 cols) */}
+          {/* Column 2: Quick Links (exact Navbar order & wording) */}
           <div className="lg:col-span-2 space-y-4">
             <h4 className="font-heading font-black text-xs text-brand-gold uppercase tracking-wider border-b border-brand-light/40 pb-2">
               Quick Links
             </h4>
             <ul className="space-y-2 text-xs text-slate-300">
               <li><Link to="/" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Home</span></Link></li>
-              <li><Link to="/categories" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Categories</span></Link></li>
-              <li><Link to="/items" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Products & Catalog</span></Link></li>
-              <li><Link to="/try-at-home" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Try at Home Studio</span></Link></li>
+              <li><Link to="/what-is-your-project" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>What Is Your Project</span></Link></li>
+              <li><Link to="/items" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Items</span></Link></li>
+              <li><Link to="/products" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Products</span></Link></li>
               <li><Link to="/services" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Services</span></Link></li>
-              <li><Link to="/projects" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Projects Gallery</span></Link></li>
-              <li><Link to="/reviews" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Client Reviews</span></Link></li>
-              <li><Link to="/quote" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Request a Quote</span></Link></li>
+              <li><Link to="/portfolio" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Portfolio</span></Link></li>
+              <li><Link to="/reviews" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Reviews</span></Link></li>
+              <li><Link to="/about" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>About Us</span></Link></li>
+              <li><Link to="/contact" className="hover:text-brand-gold transition-colors flex items-center gap-1.5"><ArrowRight className="w-3 h-3 text-brand-gold" /><span>Contact Us</span></Link></li>
             </ul>
           </div>
 
-          {/* Column 3: Categories (3 cols) */}
+          {/* Column 3: What Is Your Project (Live Categories Synced with Admin) */}
           <div className="lg:col-span-3 space-y-4">
             <h4 className="font-heading font-black text-xs text-brand-gold uppercase tracking-wider border-b border-brand-light/40 pb-2">
-              Project Categories
+              What Is Your Project
             </h4>
             <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs text-slate-300">
-              <Link to="/categories/housing-society" className="hover:text-brand-gold transition-colors">Housing Society</Link>
-              <Link to="/categories/modern-home" className="hover:text-brand-gold transition-colors">Modern Home</Link>
-              <Link to="/categories/classical-home" className="hover:text-brand-gold transition-colors">Classical Home</Link>
-              <Link to="/categories/commercial" className="hover:text-brand-gold transition-colors">Commercial</Link>
-              <Link to="/categories/modern-farmhouse" className="hover:text-brand-gold transition-colors">Modern Farmhouse</Link>
-              <Link to="/categories/classical-farmhouse" className="hover:text-brand-gold transition-colors">Classical Farm</Link>
-              <Link to="/categories/village-house" className="hover:text-brand-gold transition-colors">Village House</Link>
-              <Link to="/categories/farm" className="hover:text-brand-gold transition-colors">Farm Solutions</Link>
-              <Link to="/categories/small-villa" className="hover:text-brand-gold transition-colors">Small Villa</Link>
-              <Link to="/categories/aluminum-glass" className="hover:text-brand-gold transition-colors">Aluminum & Glass</Link>
+              {whatIsYourProject.map((item) => (
+                <Link
+                  key={item.id || item.category}
+                  to={`/what-is-your-project/${item.slug || toCategorySlug(item.category)}`}
+                  className="hover:text-brand-gold transition-colors truncate"
+                  title={item.category}
+                >
+                  {item.category}
+                </Link>
+              ))}
             </div>
           </div>
 
           {/* Column 4: Customer Support & Legal (2.5 cols) */}
           <div className="lg:col-span-3 space-y-4">
             <h4 className="font-heading font-black text-xs text-brand-gold uppercase tracking-wider border-b border-brand-light/40 pb-2">
-              Assurance & Policies
+              Assurance &amp; Policies
             </h4>
             <ul className="space-y-2 text-xs text-slate-300">
+              <li><Link to="/try-at-home" className="hover:text-brand-gold transition-colors">Try at Home 3D Studio</Link></li>
+              <li><Link to="/quote" className="hover:text-brand-gold transition-colors">Request a Quote</Link></li>
               <li><Link to="/warranty" className="hover:text-brand-gold transition-colors">10-Year Warranty Policy</Link></li>
-              <li><Link to="/terms" className="hover:text-brand-gold transition-colors">Terms & Commercial Conditions</Link></li>
-              <li><Link to="/contact" className="hover:text-brand-gold transition-colors">Contact Workshop & Site Survey</Link></li>
-              <li><Link to="/about" className="hover:text-brand-gold transition-colors">About Mughal Steel Team</Link></li>
+              <li><Link to="/terms" className="hover:text-brand-gold transition-colors">Terms &amp; Commercial Conditions</Link></li>
               <li><Link to="/faq" className="hover:text-brand-gold transition-colors">Frequently Asked Questions</Link></li>
             </ul>
 
