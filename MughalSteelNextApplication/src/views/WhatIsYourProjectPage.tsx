@@ -74,11 +74,25 @@ export const WhatIsYourProjectPage: React.FC = () => {
       .replace(/\s+/g, ' ')
       .trim();
 
+  const ITEM_ALIAS_GROUPS: string[][] = [
+    ['front gate', 'main gate', 'entrance gate', 'driveway gate', 'society gate', 'gate'],
+    ['front balcony', 'balcony railing', 'balcony'],
+    ['spiral stair', 'back side stair', 'indoor stair', 'staircase', 'stair railing', 'stair'],
+    ['boundary wall grill', 'boundary wall railing', 'boundary grill', 'wall grill'],
+    ['steel iron door', 'steel door', 'iron door', 'pivot door', 'door'],
+    ['car porch', 'pergola', 'shed', 'canopy'],
+  ];
+
   const itemLabelsMatch = (a?: string, b?: string): boolean => {
     const na = singularize(a);
     const nb = singularize(b);
     if (!na || !nb) return false;
-    return na === nb || na.includes(nb) || nb.includes(na);
+    if (na === nb || na.includes(nb) || nb.includes(na)) return true;
+    return ITEM_ALIAS_GROUPS.some(
+      (grp) =>
+        grp.some((k) => na === k || na.includes(k)) &&
+        grp.some((k) => nb === k || nb.includes(k))
+    );
   };
 
   // Convert a Catalog Product into a ProjectDesignItem so Admin-added Products appear directly inside Category → Item
@@ -122,9 +136,11 @@ export const WhatIsYourProjectPage: React.FC = () => {
     const catProducts = products.filter((p) => normalize(p.category) === catNorm);
 
     const baseSubs: ProjectSubcategoryItem[] = [];
-    const pushOrMergeSub = (sub: ProjectSubcategoryItem) => {
-      const existing = baseSubs.find(
-        (s) => normalize(s.title) === normalize(sub.title) || itemLabelsMatch(s.title, sub.title)
+    const pushOrMergeSub = (sub: ProjectSubcategoryItem, exactOnly = false) => {
+      const existing = baseSubs.find((s) =>
+        exactOnly
+          ? normalize(s.title) === normalize(sub.title)
+          : normalize(s.title) === normalize(sub.title) || itemLabelsMatch(s.title, sub.title)
       );
       if (!existing) {
         baseSubs.push(sub);
@@ -134,7 +150,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
     if (activeCategory.subcategories && activeCategory.subcategories.length > 0) {
       activeCategory.subcategories
         .filter(s => s.active !== false)
-        .forEach((s) => pushOrMergeSub({ ...s, designs: [...(s.designs || [])] }));
+        .forEach((s) => pushOrMergeSub({ ...s, designs: [...(s.designs || [])] }, true));
     } else if (activeCategory.designs && activeCategory.designs.length > 0) {
       const grouped = new Map<string, ProjectDesignItem[]>();
       activeCategory.designs.forEach(d => {
