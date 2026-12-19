@@ -1,11 +1,11 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import type { 
   Product, Quote, Order, CustomDesign, Review,
   Discount, ContactMessage, ActivityLog, Testimonial, WebsiteSettings, BlogPost,
   ServiceItem, ProjectShowcase, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem,
-  Studio3DDesign, AdminPricingAndCmsConfig
+  Studio3DDesign, AdminPricingAndCmsConfig, AdminFabricationItem
 } from '../types';
-import { FABRICATION_ITEM_CARDS, MATERIAL_SPEC_TIERS } from '../utils/bilingualCatalog';
+import { MATERIAL_SPEC_TIERS } from '../utils/bilingualCatalog';
 import { STUDIO_COATINGS, STUDIO_GAUGES, STUDIO_MATERIALS } from '../utils/studio3DEngine';
 import { SEED_PRODUCTS, SEED_TESTIMONIALS, SEED_BLOGS, SEED_SERVICES, SEED_PROJECTS, SEED_TEAM_MEMBERS, SEED_PROJECT_SHOWCASES, SEED_WHAT_IS_YOUR_PROJECT, PROJECT_CATEGORIES_DATA, type CategoryInfo } from '../data/seedData';
 import { apiRequest } from '../utils/api';
@@ -83,6 +83,7 @@ interface DataContextType {
   updateProjectShowcase: (item: ProjectShowcaseItem) => Promise<void>;
   deleteProjectShowcase: (id: string) => Promise<void>;
   whatIsYourProject: WhatIsYourProjectItem[];
+  replaceWhatIsYourProject: (items: WhatIsYourProjectItem[]) => Promise<void>;
   addWhatIsYourProjectItem: (item: Omit<WhatIsYourProjectItem, 'id'> | WhatIsYourProjectItem) => Promise<WhatIsYourProjectItem>;
   updateWhatIsYourProjectItem: (item: WhatIsYourProjectItem) => Promise<void>;
   deleteWhatIsYourProjectItem: (id: string) => Promise<void>;
@@ -152,17 +153,63 @@ const DEFAULT_SETTINGS: WebsiteSettings = {
   formspreeEndpoint: import.meta.env.VITE_FORMSPREE_ENDPOINT || 'https://formspree.io/f/mppzrorn'
 };
 
+const buildFabricationItemsFromWip = (wipList: WhatIsYourProjectItem[]): AdminFabricationItem[] => {
+  const items: AdminFabricationItem[] = [];
+  wipList.forEach((cat) => {
+    (cat.subcategories || [])
+      .filter((s) => s.active !== false)
+      .forEach((sub) => {
+        items.push({
+          id: sub.id,
+          title: sub.title,
+          urdu: '',
+          category: cat.category,
+          description: sub.description || `Custom fabricated ${sub.title} designs for ${cat.category}.`,
+          shopItemQuery: sub.title,
+          image: sub.image || cat.image,
+        });
+      });
+  });
+  return items;
+};
+
+const normalizeSavedWipItems = (saved: WhatIsYourProjectItem[]): WhatIsYourProjectItem[] =>
+  saved.map((item) => {
+    const seedMatch = SEED_WHAT_IS_YOUR_PROJECT.find(
+      s => s.id === item.id || s.category.toLowerCase() === item.category.toLowerCase()
+    );
+
+    const hasExplicitSubcats = Array.isArray(item.subcategories);
+    let subcats = hasExplicitSubcats ? item.subcategories! : [];
+    let designs = Array.isArray(item.designs) ? item.designs : [];
+
+    // Only migrate truly legacy entries that predate the subcategories field.
+    // Never resurrect seed data when subcategories was explicitly saved (even if []).
+    if (!hasExplicitSubcats && designs.length === 0 && Number(item.itemsCount) > 0) {
+      if (seedMatch?.subcategories?.length) {
+        subcats = seedMatch.subcategories;
+      } else if (seedMatch?.designs?.length) {
+        designs = seedMatch.designs;
+      }
+    }
+
+    const flatDesigns = hasExplicitSubcats
+      ? subcats.flatMap(sc => sc.designs || [])
+      : (designs.length > 0 ? designs : subcats.flatMap(sc => sc.designs || []));
+
+    return {
+      ...item,
+      subcategories: subcats,
+      designs: flatDesigns,
+      itemsCount: flatDesigns.length
+    };
+  });
+
 const DEFAULT_PRICING_CONFIG: AdminPricingAndCmsConfig = {
   motorAutomationPercent: 45,
   antiClimbSpikesPerSqFt: 250,
   materialSpecTiers: MATERIAL_SPEC_TIERS.map((t) => ({ ...t })),
-  fabricationItems: FABRICATION_ITEM_CARDS.map((f) => ({
-    id: f.id,
-    title: f.title,
-    urdu: f.urdu,
-    description: f.description,
-    shopItemQuery: f.shopItemQuery,
-  })),
+  fabricationItems: buildFabricationItemsFromWip(SEED_WHAT_IS_YOUR_PROJECT),
   studioMaterials: STUDIO_MATERIALS.map((m) => ({
     id: m.id,
     name: m.name,
@@ -238,38 +285,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [whatIsYourProject, setWhatIsYourProject] = useState<WhatIsYourProjectItem[]>(() => {
     const saved = readLocalCollection<WhatIsYourProjectItem>('what_is_your_project', []);
     if (saved.length > 0 || hasLocalSnapshot('what_is_your_project')) {
-      // Migrate older entries that predate subcategories/designs, but never
-      // resurrect data the admin intentionally deleted (itemsCount === 0).
-      return saved.map((item) => {
-        const seedMatch = SEED_WHAT_IS_YOUR_PROJECT.find(
-          s => s.id === item.id || s.category.toLowerCase() === item.category.toLowerCase()
-        );
-
-        let subcats = item.subcategories || [];
-        let designs = item.designs || [];
-
-        if (subcats.length === 0 && designs.length === 0 && Number(item.itemsCount) > 0) {
-          if (seedMatch?.subcategories?.length) {
-            subcats = seedMatch.subcategories;
-          } else if (seedMatch?.designs?.length) {
-            designs = seedMatch.designs;
-          }
-        }
-
-        const flatDesigns = designs.length > 0
-          ? designs
-          : subcats.flatMap(sc => sc.designs || []);
-
-        return {
-          ...item,
-          subcategories: subcats,
-          designs: flatDesigns,
-          itemsCount: flatDesigns.length
-        };
-      });
+      return normalizeSavedWipItems(saved);
     }
     return SEED_WHAT_IS_YOUR_PROJECT;
   });
+  const whatIsYourProjectRef = useRef<WhatIsYourProjectItem[]>(whatIsYourProject);
+  whatIsYourProjectRef.current = whatIsYourProject;
+  const pricingConfigRef = useRef<AdminPricingAndCmsConfig>(pricingConfig);
+  pricingConfigRef.current = pricingConfig;
   const [contactMessages, setContactMessages] = useState<ContactMessage[]>([]);
 
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
@@ -387,7 +410,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         'categories',
         'team_members',
         'project_showcases',
-        'what_is_your_project'
+        'what_is_your_project',
+        'pricing_cms_config'
       ];
       const snapshots = await readContentSnapshots(contentKeys);
       const preferSnapshot = (key: string): boolean => {
@@ -395,7 +419,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (!snap || !Array.isArray(snap.items)) return false;
         if (!hasLocalSnapshot(key)) return true;
         const meta = getCollectionMeta(key);
-        return !!meta && snap.savedAt >= meta.updatedAt;
+        return !meta || snap.savedAt >= meta.updatedAt;
+      };
+      const preferObjectSnapshot = (key: string): boolean => {
+        const snap = snapshots[key];
+        if (!snap || !snap.items || typeof snap.items !== 'object' || Array.isArray(snap.items)) return false;
+        if (!hasLocalSnapshot(key)) return true;
+        const meta = getCollectionMeta(key);
+        return !meta || snap.savedAt >= meta.updatedAt;
       };
 
       if (preferSnapshot('services')) {
@@ -420,31 +451,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       if (preferSnapshot('what_is_your_project')) {
         const saved = snapshots.what_is_your_project.items as WhatIsYourProjectItem[];
-        setWhatIsYourProject(
-          saved.map(item => {
-            const seedMatch = SEED_WHAT_IS_YOUR_PROJECT.find(
-              s => s.id === item.id || s.category.toLowerCase() === item.category.toLowerCase()
-            );
-            let subcats = item.subcategories || [];
-            let designs = item.designs || [];
-            if (subcats.length === 0 && designs.length === 0 && Number(item.itemsCount) > 0) {
-              if (seedMatch?.subcategories?.length) {
-                subcats = seedMatch.subcategories;
-              } else if (seedMatch?.designs?.length) {
-                designs = seedMatch.designs;
-              }
-            }
-            const flatDesigns = designs.length > 0
-              ? designs
-              : subcats.flatMap(sc => sc.designs || []);
-            return {
-              ...item,
-              subcategories: subcats,
-              designs: flatDesigns,
-              itemsCount: flatDesigns.length
-            };
-          })
-        );
+        const normalized = normalizeSavedWipItems(saved);
+        whatIsYourProjectRef.current = normalized;
+        setWhatIsYourProject(normalized);
+      }
+      if (preferObjectSnapshot('pricing_cms_config')) {
+        const savedCfg = snapshots.pricing_cms_config.items as Partial<AdminPricingAndCmsConfig>;
+        const mergedCfg: AdminPricingAndCmsConfig = {
+          ...DEFAULT_PRICING_CONFIG,
+          ...savedCfg,
+          fabricationItems: Array.isArray(savedCfg.fabricationItems)
+            ? savedCfg.fabricationItems
+            : DEFAULT_PRICING_CONFIG.fabricationItems,
+          siteTexts: {
+            ...DEFAULT_PRICING_CONFIG.siteTexts,
+            ...(savedCfg.siteTexts || {}),
+          },
+        };
+        pricingConfigRef.current = mergedCfg;
+        setPricingConfig(mergedCfg);
       }
 
       if (cachedLogs.length > 0) setActivityLogs(cachedLogs);
@@ -719,12 +744,40 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     const handleOffline = () => setIsOnline(false);
 
-    // Cross-tab and instant live settings update synchronization
+    // Cross-tab and instant live settings / items / categories update synchronization
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === 'mfg_settings' && e.newValue) {
         try {
           const parsed = JSON.parse(e.newValue);
           setSettings(prev => ({ ...prev, ...parsed }));
+        } catch {}
+      } else if (e.key === 'mfg_what_is_your_project' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            const normalized = normalizeSavedWipItems(parsed);
+            whatIsYourProjectRef.current = normalized;
+            setWhatIsYourProject(normalized);
+          }
+        } catch {}
+      } else if (e.key === 'mfg_pricing_cms_config' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            const mergedCfg: AdminPricingAndCmsConfig = {
+              ...DEFAULT_PRICING_CONFIG,
+              ...parsed,
+              fabricationItems: Array.isArray(parsed.fabricationItems)
+                ? parsed.fabricationItems
+                : DEFAULT_PRICING_CONFIG.fabricationItems,
+              siteTexts: {
+                ...DEFAULT_PRICING_CONFIG.siteTexts,
+                ...(parsed.siteTexts || {}),
+              },
+            };
+            pricingConfigRef.current = mergedCfg;
+            setPricingConfig(mergedCfg);
+          }
         } catch {}
       }
     };
@@ -1268,13 +1321,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updatePricingConfig = async (config: AdminPricingAndCmsConfig): Promise<void> => {
+    pricingConfigRef.current = config;
     setPricingConfig(config);
-    saveLocalObject('pricing_cms_config', config);
+    await saveLocalObject('pricing_cms_config', config);
   };
 
   const resetPricingConfig = async (): Promise<void> => {
+    pricingConfigRef.current = DEFAULT_PRICING_CONFIG;
     setPricingConfig(DEFAULT_PRICING_CONFIG);
-    saveLocalObject('pricing_cms_config', DEFAULT_PRICING_CONFIG);
+    await saveLocalObject('pricing_cms_config', DEFAULT_PRICING_CONFIG);
   };
 
   const addReview = async (review: Omit<Review, 'id' | 'date'>) => {
@@ -1508,29 +1563,53 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     saveLocalCollection('project_showcases', updated);
   };
 
+  const commitWhatIsYourProject = async (
+    updated: WhatIsYourProjectItem[],
+    syncFabricationItems = true
+  ): Promise<void> => {
+    whatIsYourProjectRef.current = updated;
+    setWhatIsYourProject(updated);
+    const writes: Promise<void>[] = [saveLocalCollection('what_is_your_project', updated)];
+
+    if (syncFabricationItems) {
+      const nextFabItems = buildFabricationItemsFromWip(updated);
+      const nextConfig: AdminPricingAndCmsConfig = {
+        ...pricingConfigRef.current,
+        fabricationItems: nextFabItems,
+      };
+      pricingConfigRef.current = nextConfig;
+      setPricingConfig(nextConfig);
+      writes.push(saveLocalObject('pricing_cms_config', nextConfig));
+    }
+
+    await Promise.all(writes);
+  };
+
+  const replaceWhatIsYourProject = async (items: WhatIsYourProjectItem[]): Promise<void> => {
+    await commitWhatIsYourProject(items, true);
+  };
+
   const addWhatIsYourProjectItem = async (item: Omit<WhatIsYourProjectItem, 'id'> | WhatIsYourProjectItem): Promise<WhatIsYourProjectItem> => {
     const newItem: WhatIsYourProjectItem = {
       ...item,
-      id: (item as any).id || `wip-${Date.now()}`
+      id: (item as any).id || `wip-${Date.now()}`,
+      subcategories: Array.isArray(item.subcategories) ? item.subcategories : []
     };
-    const updated = [newItem, ...whatIsYourProject];
-    setWhatIsYourProject(updated);
-    saveLocalCollection('what_is_your_project', updated);
+    const updated = [newItem, ...whatIsYourProjectRef.current];
+    await commitWhatIsYourProject(updated, true);
     return newItem;
   };
 
   const updateWhatIsYourProjectItem = async (item: WhatIsYourProjectItem) => {
-    const updated = whatIsYourProject.map(w => 
+    const updated = whatIsYourProjectRef.current.map(w => 
       (w.id === item.id || w.category.toLowerCase() === item.category.toLowerCase()) ? item : w
     );
-    setWhatIsYourProject(updated);
-    saveLocalCollection('what_is_your_project', updated);
+    await commitWhatIsYourProject(updated, true);
   };
 
   const deleteWhatIsYourProjectItem = async (id: string) => {
-    const updated = whatIsYourProject.filter(w => w.id !== id && w.category !== id);
-    setWhatIsYourProject(updated);
-    saveLocalCollection('what_is_your_project', updated);
+    const updated = whatIsYourProjectRef.current.filter(w => w.id !== id && w.category !== id);
+    await commitWhatIsYourProject(updated, true);
   };
 
   const addSubcategory = async (
@@ -1544,7 +1623,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       active: subcategory.active !== false
     };
 
-    const updated = whatIsYourProject.map(cat => {
+    const updated = whatIsYourProjectRef.current.map(cat => {
       if (cat.id === categoryIdOrName || cat.category.toLowerCase() === categoryIdOrName.toLowerCase()) {
         const currentSubs = cat.subcategories || [];
         const nextSubs = [...currentSubs, newSub];
@@ -1554,19 +1633,19 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           subcategories: nextSubs,
           designs: nextDesigns,
           itemsCount: nextDesigns.length,
+          deliverables: nextSubs.map(s => s.title).join(', '),
           updatedAt: new Date().toISOString()
         };
       }
       return cat;
     });
 
-    setWhatIsYourProject(updated);
-    saveLocalCollection('what_is_your_project', updated);
+    await commitWhatIsYourProject(updated, true);
     return newSub;
   };
 
   const updateSubcategory = async (categoryIdOrName: string, subcategory: ProjectSubcategoryItem) => {
-    const updated = whatIsYourProject.map(cat => {
+    const updated = whatIsYourProjectRef.current.map(cat => {
       if (cat.id === categoryIdOrName || cat.category.toLowerCase() === categoryIdOrName.toLowerCase()) {
         const currentSubs = cat.subcategories || [];
         const nextSubs = currentSubs.map(s => s.id === subcategory.id ? { ...s, ...subcategory } : s);
@@ -1576,18 +1655,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           subcategories: nextSubs,
           designs: nextDesigns,
           itemsCount: nextDesigns.length,
+          deliverables: nextSubs.map(s => s.title).join(', '),
           updatedAt: new Date().toISOString()
         };
       }
       return cat;
     });
 
-    setWhatIsYourProject(updated);
-    saveLocalCollection('what_is_your_project', updated);
+    await commitWhatIsYourProject(updated, true);
   };
 
   const deleteSubcategory = async (categoryIdOrName: string, subcategoryId: string) => {
-    const updated = whatIsYourProject.map(cat => {
+    const updated = whatIsYourProjectRef.current.map(cat => {
       if (cat.id === categoryIdOrName || cat.category.toLowerCase() === categoryIdOrName.toLowerCase()) {
         const nextSubs = (cat.subcategories || []).filter(s => s.id !== subcategoryId);
         const nextDesigns = nextSubs.flatMap(s => s.designs || []);
@@ -1596,14 +1675,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           subcategories: nextSubs,
           designs: nextDesigns,
           itemsCount: nextDesigns.length,
+          deliverables: nextSubs.map(s => s.title).join(', '),
           updatedAt: new Date().toISOString()
         };
       }
       return cat;
     });
 
-    setWhatIsYourProject(updated);
-    saveLocalCollection('what_is_your_project', updated);
+    await commitWhatIsYourProject(updated, true);
   };
 
   const addProjectDesign = async (
@@ -1625,7 +1704,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       active: designData?.active !== false
     };
 
-    const updated = whatIsYourProject.map(cat => {
+    const updated = whatIsYourProjectRef.current.map(cat => {
       if (cat.id === categoryIdOrName || cat.category.toLowerCase() === categoryIdOrName.toLowerCase()) {
         let currentSubs = cat.subcategories || [];
         
@@ -1679,8 +1758,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return cat;
     });
 
-    setWhatIsYourProject(updated);
-    saveLocalCollection('what_is_your_project', updated);
+    await commitWhatIsYourProject(updated, false);
     return newDesign;
   };
 
@@ -1696,7 +1774,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       subcategoryId = design.subcategoryId;
     }
 
-    const updated = whatIsYourProject.map(cat => {
+    const updated = whatIsYourProjectRef.current.map(cat => {
       if (cat.id === categoryIdOrName || cat.category.toLowerCase() === categoryIdOrName.toLowerCase()) {
         const nextSubs = (cat.subcategories || []).map(sub => {
           if (!subcategoryId || sub.id === subcategoryId || sub.designs?.some(d => d.id === design.id)) {
@@ -1717,8 +1795,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return cat;
     });
 
-    setWhatIsYourProject(updated);
-    saveLocalCollection('what_is_your_project', updated);
+    await commitWhatIsYourProject(updated, false);
   };
 
   const deleteProjectDesign = async (
@@ -1729,7 +1806,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const targetDesignId = maybeDesignId || designIdOrSubcategoryId;
     const targetSubId = maybeDesignId ? designIdOrSubcategoryId : undefined;
 
-    const updated = whatIsYourProject.map(cat => {
+    const updated = whatIsYourProjectRef.current.map(cat => {
       if (cat.id === categoryIdOrName || cat.category.toLowerCase() === categoryIdOrName.toLowerCase()) {
         const nextSubs = (cat.subcategories || []).map(sub => {
           if (!targetSubId || sub.id === targetSubId || sub.designs?.some(d => d.id === targetDesignId)) {
@@ -1754,8 +1831,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return cat;
     });
 
-    setWhatIsYourProject(updated);
-    saveLocalCollection('what_is_your_project', updated);
+    await commitWhatIsYourProject(updated, false);
   };
 
   const exportDatabase = async (): Promise<string> => {
@@ -1811,6 +1887,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateProjectShowcase,
       deleteProjectShowcase,
       whatIsYourProject,
+      replaceWhatIsYourProject,
       addWhatIsYourProjectItem,
       updateWhatIsYourProjectItem,
       deleteWhatIsYourProjectItem,

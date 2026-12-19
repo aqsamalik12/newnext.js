@@ -1280,19 +1280,25 @@ export const HomePage: React.FC = () => {
                             {proj.title}
                           </h3>
 
-                          {/* Specs Box */}
-                          <div className="bg-black/50 border border-brand-light/40 p-2.5 rounded-lg space-y-1 text-[11px] font-sans">
-                            <div className="flex items-start gap-1.5 text-stone-200">
-                              <strong className="text-brand-gold shrink-0">Steel Gauge:</strong>
-                              <span className="text-slate-300 truncate">{proj.specs?.gauge || '14-Gauge (2.0mm) & 12-Gauge (2.5mm)'}</span>
-                            </div>
-                            <div className="flex items-start gap-1.5 text-stone-200">
-                              <strong className="text-brand-gold shrink-0">Finishing:</strong>
-                              <span className="text-slate-300 truncate">{proj.specs?.finish || 'Multi-Stage Zinc Primer & Powder Coat'}</span>
-                            </div>
-                            <div className="flex items-start gap-1.5 text-stone-200">
-                              <strong className="text-brand-gold shrink-0">Scope:</strong>
-                              <span className="text-slate-300 truncate">{Array.isArray(proj.deliverables) ? proj.deliverables.join(', ') : (proj.deliverables || proj.description || 'Complete On-Site Execution')}</span>
+                          {/* Project Items */}
+                          <div className="bg-black/50 border border-brand-light/40 p-2.5 rounded-lg space-y-1.5 text-[11px] font-sans">
+                            <div className="flex flex-wrap gap-1.5">
+                              {(() => {
+                                const rawDeliverables: unknown = proj.deliverables;
+                                const itemsList: string[] = Array.isArray(rawDeliverables)
+                                  ? rawDeliverables.map((s) => String(s).trim()).filter(Boolean)
+                                  : typeof rawDeliverables === 'string' && rawDeliverables.trim()
+                                    ? rawDeliverables.split(',').map((s) => s.trim()).filter(Boolean)
+                                    : [proj.category || 'Complete On-Site Execution'];
+                                return itemsList.map((deliv, dIdx) => (
+                                  <span
+                                    key={`${proj.id}-deliv-${dIdx}`}
+                                    className="bg-black/60 border border-brand-gold/30 px-2 py-0.5 rounded text-[10px] font-mono text-stone-200"
+                                  >
+                                    {deliv}
+                                  </span>
+                                ));
+                              })()}
                             </div>
                           </div>
                         </div>

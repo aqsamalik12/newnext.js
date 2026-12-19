@@ -13,7 +13,7 @@ import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 export const CategoryDetailPage: React.FC = () => {
   const { categorySlug, category: routeCategoryParam } = useParams<{ categorySlug?: string; category?: string }>();
   const activeSlugOrName = routeCategoryParam || categorySlug || '';
-  const { products, getWhatsAppUrl, categories } = useData();
+  const { products, getWhatsAppUrl, categories, whatIsYourProject } = useData();
   const { formatPrice } = useCurrency();
   const { addToCart, setCartOpen } = useCart();
   const [selectedItemFilter, setSelectedItemFilter] = useState<string>('all');
@@ -58,23 +58,20 @@ export const CategoryDetailPage: React.FC = () => {
     return slugNorm === paramNorm || nameSlug === paramNorm || nameNorm === paramNorm || c.id.toLowerCase() === paramNorm;
   }) || activeCategories[0];
 
-  // 16 Standard Category Items
-  const categoryItems = [
-    { name: 'Front Gate', link: `/items?item=Front+Gates&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Front Balcony', link: `/items?item=Balcony+Railing&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Louver Pipes', link: `/items?item=Grills&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1504307651254-35680f356dfd?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Duct Pipe Covers', link: `/items?item=Boundary+Wall+Grills&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Gate Gridding', link: `/items?item=Main+Gates&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Spiral Stairs', link: `/items?item=Stair+Railing&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1582268611958-ebfd161ef9cf?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Indoor Iron Stairs', link: `/items?item=Stair+Railing&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1598928506311-c55ded91a20c?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Railings', link: `/items?item=Railing&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1600585154526-990dced4db0d?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Front Shade', link: `/items?item=Sheds+%26+Canopies&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Top Roof Shade', link: `/items?item=Sheds+%26+Canopies&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Interior Partitions', link: `/items?item=Aluminum+%26+Glass+Partitions&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1600607687644-c7171b42498f?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Pivot Doors', link: `/items?item=Doors&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Garden Benches', link: `/items?item=Steel+Structures&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Rooftop Shed', link: `/items?item=Sheds+%26+Canopies&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=500&q=80' },
-    { name: 'Cladding Works', link: `/items?item=Steel+Structures&category=${encodeURIComponent(category.name)}`, image: 'https://images.unsplash.com/photo-1600573472592-401b489a3cdc?auto=format&fit=crop&w=500&q=80' },
+  // Live Category Items synced with Admin Panel ("2. Items" / "1. What Is Your Project")
+  const matchedWip = whatIsYourProject.find((w) => {
+    const wNorm = w.category.toLowerCase().trim();
+    const cNorm = category.name.toLowerCase().trim();
+    const cSlug = category.slug.toLowerCase().trim();
+    return wNorm === cNorm || wNorm.replace(/[\s&]+/g, '-') === cSlug;
+  });
+  const wipSubs = (matchedWip?.subcategories || []).filter((s) => s.active !== false);
+  const categoryItems: Array<{ name: string; link: string; image?: string; isMoreButton?: boolean }> = [
+    ...wipSubs.map((sub) => ({
+      name: sub.title,
+      link: `/what-is-your-project/${encodeURIComponent(matchedWip!.category.toLowerCase().replace(/[\s&]+/g, '-'))}/${encodeURIComponent((sub.slug || sub.title).toLowerCase().replace(/[\s&]+/g, '-'))}`,
+      image: sub.image || matchedWip?.image || category.heroImage || FALLBACK_IMAGE_URL
+    })),
     { name: 'More Items', link: `/items?category=${encodeURIComponent(category.name)}`, isMoreButton: true }
   ];
 

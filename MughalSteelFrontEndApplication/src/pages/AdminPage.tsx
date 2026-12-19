@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useData } from '../context/DataContext';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
-import type { Product, Quote, Order, CustomDesign, Testimonial, ContactMessage, ActivityLog, ProjectShowcase, ServiceItem, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem, AdminMaterialTier } from '../types';
+import type { Product, Quote, Order, CustomDesign, Testimonial, ContactMessage, ActivityLog, ProjectShowcase, ServiceItem, TeamMember, ProjectShowcaseItem, WhatIsYourProjectItem, ProjectDesignItem, ProjectSubcategoryItem, AdminMaterialTier, AdminFabricationItem } from '../types';
 import { type CategoryInfo } from '../data/seedData';
 import { 
   BarChart3, Box, ClipboardList, ShoppingCart, Users, 
@@ -32,7 +32,7 @@ export const AdminPage: React.FC = () => {
     categories, addCategory, updateCategory, deleteCategory,
     teamMembers, addTeamMember, updateTeamMember, deleteTeamMember,
     projectShowcases, addProjectShowcase, updateProjectShowcase, deleteProjectShowcase,
-    whatIsYourProject, addWhatIsYourProjectItem, updateWhatIsYourProjectItem, deleteWhatIsYourProjectItem,
+    whatIsYourProject, replaceWhatIsYourProject, addWhatIsYourProjectItem, updateWhatIsYourProjectItem, deleteWhatIsYourProjectItem,
     addProjectDesign, updateProjectDesign, deleteProjectDesign,
     addSubcategory, updateSubcategory, deleteSubcategory,
     pricingConfig, updatePricingConfig,
@@ -61,12 +61,49 @@ export const AdminPage: React.FC = () => {
     'categories' | 'quotes' | 'orders' | 'designs' | 'pricing_cms' | 'customers' | 'gallery' | 'testimonials' | 'messages' | 'settings' | 'logs'
   >('dashboard');
   const [wipItemsInput, setWipItemsInput] = useState('');
-  const [adminItemsDraft, setAdminItemsDraft] = useState(pricingConfig.fabricationItems);
+
+  const buildLiveAdminItems = (wipList: WhatIsYourProjectItem[]): AdminFabricationItem[] => {
+    const list: AdminFabricationItem[] = [];
+    wipList.forEach((cat) => {
+      (cat.subcategories || [])
+        .filter((s) => s.active !== false)
+        .forEach((sub) => {
+          list.push({
+            id: sub.id,
+            title: sub.title,
+            urdu: '',
+            category: cat.category,
+            description: sub.description || `Custom fabricated ${sub.title} designs for ${cat.category}.`,
+            shopItemQuery: sub.title,
+            image: sub.image || cat.image,
+          });
+        });
+    });
+    return list;
+  };
+
+  const [adminItemsDraft, setAdminItemsDraft] = useState<AdminFabricationItem[]>(() =>
+    buildLiveAdminItems(whatIsYourProject)
+  );
+  const [adminItemsDirty, setAdminItemsDirty] = useState(false);
+  const [adminItemsCategoryFilter, setAdminItemsCategoryFilter] = useState<string>('All');
   const [adminItemsSaved, setAdminItemsSaved] = useState(false);
+  const [adminItemsNotice, setAdminItemsNotice] = useState<string>('');
+
+  const liveAdminItemsCount = useMemo(
+    () =>
+      whatIsYourProject.reduce(
+        (acc, cat) => acc + (cat.subcategories || []).filter((s) => s.active !== false).length,
+        0
+      ),
+    [whatIsYourProject]
+  );
 
   useEffect(() => {
-    setAdminItemsDraft(pricingConfig.fabricationItems);
-  }, [pricingConfig.fabricationItems]);
+    if (!adminItemsDirty) {
+      setAdminItemsDraft(buildLiveAdminItems(whatIsYourProject));
+    }
+  }, [whatIsYourProject, adminItemsDirty]);
 
   // Fetch live quotes, orders, and messages on demand
   useEffect(() => {
@@ -364,6 +401,27 @@ export const AdminPage: React.FC = () => {
   // What Is Your Project - Category Designs & Subcategory Management State
   const [managingDesignsCategory, setManagingDesignsCategory] = useState<WhatIsYourProjectItem | null>(null);
   const [managingSubcategory, setManagingSubcategory] = useState<ProjectSubcategoryItem | null>(null);
+
+  // Always keep active managed category & subcategory synchronized with live whatIsYourProject updates
+  useEffect(() => {
+    setManagingDesignsCategory((prev) => {
+      if (!prev) return null;
+      const fresh = whatIsYourProject.find(
+        (w) => w.id === prev.id || w.category.toLowerCase() === prev.category.toLowerCase()
+      );
+      return fresh || null;
+    });
+  }, [whatIsYourProject]);
+
+  useEffect(() => {
+    setManagingSubcategory((prev) => {
+      if (!prev || !managingDesignsCategory) return prev;
+      const freshSub = (managingDesignsCategory.subcategories || []).find(
+        (s) => s.id === prev.id || s.title.toLowerCase() === prev.title.toLowerCase()
+      );
+      return freshSub || null;
+    });
+  }, [managingDesignsCategory]);
   const [showSubcategoryModal, setShowSubcategoryModal] = useState(false);
   const [editingSubcategoryItem, setEditingSubcategoryItem] = useState<ProjectSubcategoryItem | null>(null);
   const [subcategoryForm, setSubcategoryForm] = useState<{
@@ -554,36 +612,107 @@ export const AdminPage: React.FC = () => {
       }
     };
     const normCat = (categoryName || '').toLowerCase().trim();
+    if (!normCat) return list;
+
     const matchedWip = whatIsYourProject.find((w) => w.category.toLowerCase().trim() === normCat);
     if (matchedWip?.subcategories?.length) {
-      matchedWip.subcategories.forEach((s) => pushItem(s.title));
+      matchedWip.subcategories
+        .filter((s) => s.active !== false)
+        .forEach((s) => pushItem(s.title));
     }
-    if (Array.isArray(matchedWip?.deliverables)) {
-      matchedWip.deliverables.forEach((d) => pushItem(d));
-    }
+
     adminItemsDraft.forEach((it) => {
       const itemCat = (it.category || '').toLowerCase().trim();
-      if (!itemCat || itemCat === 'all categories' || itemCat === normCat) {
+      if (itemCat === normCat || itemCat === 'all categories') {
         pushItem(it.title);
       }
     });
-    products.forEach((p) => {
-      if ((p.category || '').toLowerCase().trim() === normCat) {
-        pushItem(p.subcategory || p.item);
-      }
-    });
-    [
-      'Front Gate',
-      'Front Balcony',
-      'Spiral Stairs',
-      'Balcony Railings',
-      'Indoor Railings',
-      'Boundary Wall Grills',
-      'Window Grills',
-      'Steel & Iron Doors',
-      'Car Porch / Pergola'
-    ].forEach(pushItem);
+
     return list;
+  };
+
+  const persistAdminItems = async (nextDraftItems: AdminFabricationItem[], noticeText?: string) => {
+    const normalizedItems: AdminFabricationItem[] = nextDraftItems
+      .map((it) => ({
+        ...it,
+        urdu: '',
+        title: (it.title || '').trim(),
+        category: (it.category || allProjectCategoryNames[0] || 'Modern Home').trim(),
+        description: (it.description || '').trim(),
+        shopItemQuery: (it.title || it.shopItemQuery || '').trim(),
+      }))
+      .filter((it) => it.title.length > 0);
+
+    // Index existing subcategories by id and by (category::title) to preserve their designs & uploaded images
+    const existingSubById = new Map<string, ProjectSubcategoryItem>();
+    const existingSubByCatTitle = new Map<string, ProjectSubcategoryItem>();
+    whatIsYourProject.forEach((wip) => {
+      const catKey = wip.category.toLowerCase().trim();
+      (wip.subcategories || []).forEach((sub) => {
+        existingSubById.set(sub.id, sub);
+        existingSubByCatTitle.set(`${catKey}::${sub.title.toLowerCase().trim()}`, sub);
+      });
+    });
+
+    const nextWip: WhatIsYourProjectItem[] = whatIsYourProject.map((wip) => {
+      const catNorm = wip.category.toLowerCase().trim();
+      const assignedToThisCat = normalizedItems.filter((it) => {
+        const ic = (it.category || '').toLowerCase().trim();
+        return ic === catNorm || ic === 'all categories';
+      });
+
+      const seenTitles = new Set<string>();
+      const nextSubs: ProjectSubcategoryItem[] = [];
+
+      assignedToThisCat.forEach((it) => {
+        const titleNorm = it.title.toLowerCase().trim();
+        if (seenTitles.has(titleNorm)) return;
+        seenTitles.add(titleNorm);
+
+        const isAllCat = (it.category || '').toLowerCase().trim() === 'all categories';
+        const matched =
+          existingSubByCatTitle.get(`${catNorm}::${titleNorm}`) ||
+          (!isAllCat ? existingSubById.get(it.id) : undefined);
+
+        const nextId = matched
+          ? matched.id
+          : isAllCat
+            ? `sub-${catNorm.replace(/[^a-z0-9]+/g, '-')}-${titleNorm.replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`
+            : it.id || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+        nextSubs.push({
+          id: nextId,
+          title: it.title,
+          slug: it.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+          description: it.description || matched?.description || `Custom fabricated ${it.title} designs for ${wip.category}.`,
+          image: it.image || matched?.image || wip.image || FALLBACK_IMAGE_URL,
+          displayOrder: nextSubs.length + 1,
+          active: true,
+          designs: matched?.designs || [],
+        });
+      });
+
+      const nextDesigns = nextSubs.flatMap((s) => s.designs || []);
+      return {
+        ...wip,
+        subcategories: nextSubs,
+        designs: nextDesigns,
+        itemsCount: nextDesigns.length,
+        primaryItem: nextSubs[0]?.title || '',
+        deliverables: nextSubs.map((s) => s.title).join(', '),
+        updatedAt: new Date().toISOString(),
+      };
+    });
+
+    await replaceWhatIsYourProject(nextWip);
+    setAdminItemsDirty(false);
+    setAdminItemsDraft(buildLiveAdminItems(nextWip));
+    setAdminItemsNotice(
+      noticeText || 'Items saved & synced live across all Project Categories and Product forms!'
+    );
+    setAdminItemsSaved(true);
+    addActivityLog('ITEMS_UPDATED', `Saved ${normalizedItems.length} fabrication items and synced live to website`);
+    setTimeout(() => setAdminItemsSaved(false), 3000);
   };
 
   const getDefaultFourTiers = (): AdminMaterialTier[] => {
@@ -604,9 +733,9 @@ export const AdminPage: React.FC = () => {
 
   const handleOpenNewProduct = (presetCategory?: string, presetItem?: string) => {
     setEditingProduct(null);
-    const chosenCat = presetCategory || allProjectCategoryNames[0] || 'Housing Society';
+    const chosenCat = presetCategory || allProjectCategoryNames[0] || 'Modern Home';
     const catItems = getItemsForCategory(chosenCat);
-    const chosenItem = presetItem || catItems[0] || 'Front Gate';
+    const chosenItem = presetItem || catItems[0] || '';
     setProductForm({
       name: '',
       category: chosenCat,
@@ -696,7 +825,11 @@ export const AdminPage: React.FC = () => {
       badge: (t.badge || '').trim()
     }));
 
-    const itemName = (productForm.subcategory || 'Front Gate').trim();
+    const itemName = (productForm.subcategory || '').trim();
+    if (!itemName) {
+      window.alert(`Please select a Subcategory / Item Type for "${productForm.category}" (or add an item for this category in 2. Items first).`);
+      return;
+    }
 
     const payload = {
       name: productForm.name,
@@ -1128,6 +1261,7 @@ export const AdminPage: React.FC = () => {
     const cleanShortDesc = (wipForm.description || wipForm.tagline || '').trim();
 
     if (editingWipItem) {
+      const nextDesigns = syncedSubcategories.flatMap((s) => s.designs || []);
       await updateWhatIsYourProjectItem({
         ...editingWipItem,
         ...wipForm,
@@ -1135,10 +1269,11 @@ export const AdminPage: React.FC = () => {
         title: cleanTitle,
         tagline: cleanShortDesc,
         description: cleanShortDesc,
-        itemsCount: syncedSubcategories.length || parsedItems.length || editingWipItem.itemsCount || 1,
-        primaryItem: parsedItems[0] || editingWipItem.primaryItem || 'Front Gate',
+        itemsCount: nextDesigns.length,
+        primaryItem: parsedItems[0] || '',
         deliverables: parsedItems,
-        subcategories: syncedSubcategories.length > 0 ? syncedSubcategories : existingSubs,
+        subcategories: syncedSubcategories,
+        designs: nextDesigns,
         updatedAt: new Date().toISOString()
       });
       addActivityLog('WIP_UPDATED', `Updated What Is Your Project: ${cleanTitle}`);
@@ -1150,10 +1285,11 @@ export const AdminPage: React.FC = () => {
         tagline: cleanShortDesc,
         description: cleanShortDesc,
         image: wipForm.image || FALLBACK_IMAGE_URL,
-        itemsCount: syncedSubcategories.length || 1,
-        primaryItem: parsedItems[0] || 'Front Gate',
+        itemsCount: 0,
+        primaryItem: parsedItems[0] || '',
         deliverables: parsedItems,
         subcategories: syncedSubcategories,
+        designs: [],
         status: 'completed',
         statusLabel: 'Fabricated & Installed',
         updatedAt: new Date().toISOString()
@@ -1265,10 +1401,6 @@ export const AdminPage: React.FC = () => {
       addActivityLog('WIP_SUBCATEGORY_ADDED', `Added subcategory: ${newSubcat.title} to ${managingDesignsCategory.category}`);
     }
 
-    const refreshed = whatIsYourProject.find(w => w.id === managingDesignsCategory.id || w.category.toLowerCase() === managingDesignsCategory.category.toLowerCase());
-    if (refreshed) {
-      setManagingDesignsCategory(refreshed);
-    }
     setShowSubcategoryModal(false);
     setEditingSubcategoryItem(null);
   };
@@ -1278,10 +1410,6 @@ export const AdminPage: React.FC = () => {
     if (window.confirm(`Are you sure you want to remove subcategory "${subcatTitle}" and all its designs from ${managingDesignsCategory.category}?`)) {
       await deleteSubcategory(managingDesignsCategory.id, subcatId);
       addActivityLog('WIP_SUBCATEGORY_DELETED', `Deleted subcategory "${subcatTitle}"`);
-      const refreshed = whatIsYourProject.find(w => w.id === managingDesignsCategory.id || w.category.toLowerCase() === managingDesignsCategory.category.toLowerCase());
-      if (refreshed) {
-        setManagingDesignsCategory(refreshed);
-      }
     }
   };
 
@@ -1296,10 +1424,6 @@ export const AdminPage: React.FC = () => {
           image: dataUrl
         });
         addActivityLog('WIP_SUBCAT_IMAGE_UPDATED', `Updated image for ${subcat.title}`);
-        const refreshed = whatIsYourProject.find(w => w.id === managingDesignsCategory.id || w.category.toLowerCase() === managingDesignsCategory.category.toLowerCase());
-        if (refreshed) {
-          setManagingDesignsCategory(refreshed);
-        }
       }
     };
     reader.readAsDataURL(file);
@@ -1497,7 +1621,7 @@ export const AdminPage: React.FC = () => {
                 <span>2. Items</span>
               </div>
               <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
-                {pricingConfig.fabricationItems.length}
+                {liveAdminItemsCount}
               </span>
             </button>
 
@@ -2018,27 +2142,37 @@ export const AdminPage: React.FC = () => {
                 <h3 className="font-heading font-black text-base uppercase text-stone-100 flex items-center gap-2">
                   <Layers className="w-4 h-4 text-brand-gold" />
                   <span>Fabrication Items ({adminItemsDraft.length})</span>
+                  {adminItemsDirty && (
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300">
+                      Unsaved Changes
+                    </span>
+                  )}
                 </h3>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Create an item (e.g. Front Gate, Balcony Railing, Spiral Stairs), assign it to its Project Category, and save — it automatically saves inside that category and appears when adding products.
+                  Add, edit, or delete items under each Project Category. Deletions apply immediately across the website, and clicking Save syncs all additions &amp; edits live to the website and Product form.
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const targetCat =
+                      adminItemsCategoryFilter !== 'All'
+                        ? adminItemsCategoryFilter
+                        : allProjectCategoryNames[0] || 'Modern Home';
+                    setAdminItemsDirty(true);
                     setAdminItemsDraft((prev) => [
-                      ...prev,
                       {
-                        id: `fab-${Date.now()}`,
-                        title: 'Front Gate',
+                        id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        title: '',
                         urdu: '',
-                        category: allProjectCategoryNames[0] || 'Housing Society',
+                        category: targetCat,
                         description: 'Custom architectural steel fabrication work.',
-                        shopItemQuery: 'Front Gate',
+                        shopItemQuery: '',
                       },
-                    ])
-                  }
+                      ...prev,
+                    ]);
+                  }}
                   className="px-3.5 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-brand-light/50 text-stone-100 font-bold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4 text-brand-gold" />
@@ -2047,67 +2181,12 @@ export const AdminPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={async () => {
-                    const normalizedItems = adminItemsDraft.map((it) => ({
-                      ...it,
-                      urdu: '',
-                      title: (it.title || 'Fabrication Item').trim(),
-                      category: (it.category || allProjectCategoryNames[0] || 'All Categories').trim(),
-                      shopItemQuery: (it.title || it.shopItemQuery || 'Front Gate').trim(),
-                    }));
-                    setAdminItemsDraft(normalizedItems);
-                    await updatePricingConfig({ ...pricingConfig, fabricationItems: normalizedItems });
-
-                    for (const wip of whatIsYourProject) {
-                      const catNorm = wip.category.toLowerCase().trim();
-                      const assignedToThisCat = normalizedItems.filter((it) => {
-                        const ic = (it.category || '').toLowerCase().trim();
-                        return ic === catNorm || ic === 'all categories';
-                      });
-                      if (assignedToThisCat.length === 0) continue;
-
-                      const existingSubs = [...(wip.subcategories || [])];
-                      let changed = false;
-
-                      assignedToThisCat.forEach((it) => {
-                        const titleNorm = it.title.toLowerCase().trim();
-                        const matchIdx = existingSubs.findIndex(
-                          (s) => s.title.toLowerCase().trim() === titleNorm
-                        );
-                        if (matchIdx >= 0) {
-                          if (it.description && existingSubs[matchIdx].description !== it.description) {
-                            existingSubs[matchIdx] = {
-                              ...existingSubs[matchIdx],
-                              description: it.description,
-                            };
-                            changed = true;
-                          }
-                        } else {
-                          existingSubs.push({
-                            id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-                            title: it.title,
-                            slug: it.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-                            description: it.description || `Custom fabricated ${it.title} designs for ${wip.category}.`,
-                            image: it.image || wip.image || FALLBACK_IMAGE_URL,
-                            displayOrder: existingSubs.length + 1,
-                            active: true,
-                            designs: [],
-                          });
-                          changed = true;
-                        }
-                      });
-
-                      if (changed) {
-                        await updateWhatIsYourProjectItem({
-                          ...wip,
-                          subcategories: existingSubs,
-                          updatedAt: new Date().toISOString(),
-                        });
-                      }
+                    const hasEmpty = adminItemsDraft.some((it) => !(it.title || '').trim());
+                    if (hasEmpty) {
+                      window.alert('Please enter an Item Name for all newly added rows (or delete empty rows) before saving.');
+                      return;
                     }
-
-                    setAdminItemsSaved(true);
-                    addActivityLog('ITEMS_UPDATED', `Saved ${normalizedItems.length} fabrication items and synced to categories`);
-                    setTimeout(() => setAdminItemsSaved(false), 2600);
+                    await persistAdminItems(adminItemsDraft);
                   }}
                   className="px-4 py-2 rounded-lg bg-brand-gold hover:brightness-110 text-brand-dark font-heading font-black uppercase tracking-wider flex items-center gap-1.5 shadow cursor-pointer"
                 >
@@ -2120,13 +2199,54 @@ export const AdminPage: React.FC = () => {
             {adminItemsSaved && (
               <div className="px-3 py-2 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-semibold flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>Items saved &amp; synced inside their selected Project Categories!</span>
+                <span>{adminItemsNotice || 'Items saved & synced live across the website!'}</span>
               </div>
             )}
 
+            {/* Category Filter Pills */}
+            <div className="flex flex-wrap items-center gap-1.5 pb-1">
+              <button
+                type="button"
+                onClick={() => setAdminItemsCategoryFilter('All')}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                  adminItemsCategoryFilter === 'All'
+                    ? 'bg-brand-gold text-brand-dark font-black shadow'
+                    : 'bg-[#070C15] text-slate-300 border border-brand-light/40 hover:border-brand-gold/60'
+                }`}
+              >
+                All Categories ({adminItemsDraft.length})
+              </button>
+              {allProjectCategoryNames.map((catName) => {
+                const count = adminItemsDraft.filter(
+                  (it) => (it.category || '').toLowerCase().trim() === catName.toLowerCase().trim()
+                ).length;
+                const isSelected = adminItemsCategoryFilter.toLowerCase() === catName.toLowerCase();
+                return (
+                  <button
+                    key={`item-filter-${catName}`}
+                    type="button"
+                    onClick={() => setAdminItemsCategoryFilter(catName)}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-brand-gold text-brand-dark font-black shadow'
+                        : 'bg-[#070C15] text-slate-300 border border-brand-light/40 hover:border-brand-gold/60'
+                    }`}
+                  >
+                    {catName} ({count})
+                  </button>
+                );
+              })}
+            </div>
+
             <div className="space-y-3">
-              {adminItemsDraft.map((item, idx) => {
-                const chosenCat = item.category || allProjectCategoryNames[0] || 'All Categories';
+              {adminItemsDraft
+                .map((item, idx) => ({ item, idx }))
+                .filter(({ item }) => {
+                  if (adminItemsCategoryFilter === 'All') return true;
+                  return (item.category || '').toLowerCase().trim() === adminItemsCategoryFilter.toLowerCase().trim();
+                })
+                .map(({ item, idx }) => {
+                const chosenCat = item.category || allProjectCategoryNames[0] || 'Modern Home';
                 const linkedProductCount = products.filter((p) => {
                   const catMatch =
                     chosenCat === 'All Categories' ||
@@ -2145,6 +2265,7 @@ export const AdminPage: React.FC = () => {
                         value={item.title}
                         placeholder="e.g. Front Gate, Balcony, Spiral Stairs"
                         onChange={(e) => {
+                          setAdminItemsDirty(true);
                           const next = [...adminItemsDraft];
                           next[idx] = { ...item, title: e.target.value, shopItemQuery: e.target.value };
                           setAdminItemsDraft(next);
@@ -2157,6 +2278,7 @@ export const AdminPage: React.FC = () => {
                       <select
                         value={chosenCat}
                         onChange={(e) => {
+                          setAdminItemsDirty(true);
                           const next = [...adminItemsDraft];
                           next[idx] = { ...item, category: e.target.value };
                           setAdminItemsDraft(next);
@@ -2175,6 +2297,7 @@ export const AdminPage: React.FC = () => {
                         type="text"
                         value={item.description}
                         onChange={(e) => {
+                          setAdminItemsDirty(true);
                           const next = [...adminItemsDraft];
                           next[idx] = { ...item, description: e.target.value };
                           setAdminItemsDraft(next);
@@ -2199,9 +2322,22 @@ export const AdminPage: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => setAdminItemsDraft((prev) => prev.filter((x) => x.id !== item.id))}
+                        onClick={async () => {
+                          const nextDraft = adminItemsDraft.filter((x) => x.id !== item.id);
+                          setAdminItemsDraft(nextDraft);
+                          // If this was an unsaved blank draft row, simply drop it; otherwise persist removal live immediately
+                          const existedLive = whatIsYourProject.some((w) =>
+                            (w.subcategories || []).some((s) => s.id === item.id)
+                          );
+                          if (existedLive) {
+                            await persistAdminItems(
+                              nextDraft,
+                              `Deleted "${item.title}" from ${chosenCat} & removed from live website!`
+                            );
+                          }
+                        }}
                         className="p-2 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 cursor-pointer shrink-0"
-                        title="Delete Item"
+                        title="Delete Item Permanently"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -2209,6 +2345,21 @@ export const AdminPage: React.FC = () => {
                   </div>
                 );
               })}
+
+              {adminItemsDraft.filter((item) =>
+                adminItemsCategoryFilter === 'All'
+                  ? true
+                  : (item.category || '').toLowerCase().trim() === adminItemsCategoryFilter.toLowerCase().trim()
+              ).length === 0 && (
+                <div className="p-8 rounded-xl bg-[#070C15] border border-brand-light/40 text-center space-y-2">
+                  <p className="text-slate-300 font-bold">
+                    No items found{adminItemsCategoryFilter !== 'All' ? ` under ${adminItemsCategoryFilter}` : ''}.
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    Click &quot;Add Item&quot; above to add a new item and click &quot;Save Items Live&quot;.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -4767,7 +4918,7 @@ export const AdminPage: React.FC = () => {
                       setProductForm({
                         ...productForm,
                         category: nextCat,
-                        subcategory: keepSub ? productForm.subcategory : (nextItems[0] || productForm.subcategory)
+                        subcategory: keepSub ? productForm.subcategory : (nextItems[0] || '')
                       });
                     }}
                     className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold"
@@ -4781,22 +4932,40 @@ export const AdminPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Subcategory / Item Type</label>
-                  <select 
-                    value={productForm.subcategory}
-                    onChange={(e) => setProductForm({ ...productForm, subcategory: e.target.value })}
-                    className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold"
-                  >
-                    {(() => {
-                      const opts = getItemsForCategory(productForm.category);
-                      if (productForm.subcategory && !opts.some(o => o.toLowerCase() === productForm.subcategory.toLowerCase())) {
-                        opts.unshift(productForm.subcategory);
-                      }
-                      return opts.map(itemOpt => (
-                        <option key={itemOpt} value={itemOpt}>{itemOpt}</option>
-                      ));
-                    })()}
-                  </select>
+                  {(() => {
+                    const opts = getItemsForCategory(productForm.category);
+                    const sameOriginalCategory =
+                      editingProduct &&
+                      (editingProduct.category || '').toLowerCase().trim() ===
+                        (productForm.category || '').toLowerCase().trim();
+                    if (
+                      sameOriginalCategory &&
+                      productForm.subcategory &&
+                      !opts.some(o => o.toLowerCase() === productForm.subcategory.toLowerCase())
+                    ) {
+                      opts.unshift(productForm.subcategory);
+                    }
+                    return (
+                      <>
+                        <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">
+                          Subcategory / Item Type ({opts.length} in {productForm.category})
+                        </label>
+                        <select
+                          value={productForm.subcategory}
+                          onChange={(e) => setProductForm({ ...productForm, subcategory: e.target.value })}
+                          className="w-full bg-[#070C15] border border-stone-700 rounded-lg p-2.5 text-stone-100 focus:outline-none focus:border-brand-gold"
+                        >
+                          {opts.length === 0 ? (
+                            <option value="">No items in {productForm.category} (add in 2. Items)</option>
+                          ) : (
+                            opts.map(itemOpt => (
+                              <option key={itemOpt} value={itemOpt}>{itemOpt}</option>
+                            ))
+                          )}
+                        </select>
+                      </>
+                    );
+                  })()}
                 </div>
                 <div>
                   <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Rate per Sq.Ft (PKR)</label>

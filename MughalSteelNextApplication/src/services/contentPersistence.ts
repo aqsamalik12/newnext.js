@@ -125,12 +125,12 @@ export function writeLocalCollection<T>(key: string, items: T[]): void {
   }
 }
 
-/** Persist an admin change (write + dirty marker + IndexedDB mirror). */
-export function saveLocalCollection<T>(key: string, items: T[]): void {
+/** Persist an admin change (write + dirty marker + awaitable IndexedDB mirror). */
+export function saveLocalCollection<T>(key: string, items: T[]): Promise<void> {
   const now = Date.now();
   writeLocalCollection(key, items);
   markLocalChange(key, now);
-  void writeContentSnapshot(key, items, now);
+  return writeContentSnapshot(key, items, now);
 }
 
 /** Read a JSON object/settings blob. */
@@ -148,8 +148,8 @@ export function readLocalObject<T>(key: string, fallback: T): T {
   return fallback;
 }
 
-/** Persist a settings object as an admin change. */
-export function saveLocalObject<T>(key: string, value: T): void {
+/** Persist a settings object as an admin change (write + dirty marker + awaitable IndexedDB mirror). */
+export function saveLocalObject<T>(key: string, value: T): Promise<void> {
   const now = Date.now();
   if (storageAvailable()) {
     try {
@@ -159,7 +159,7 @@ export function saveLocalObject<T>(key: string, value: T): void {
     }
   }
   markLocalChange(key, now);
-  void writeContentSnapshot(key, value, now);
+  return writeContentSnapshot(key, value, now);
 }
 
 /** IndexedDB stores (products/blogs/testimonials) use these markers instead of a localStorage copy. */

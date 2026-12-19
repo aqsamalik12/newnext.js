@@ -20,7 +20,7 @@ export const ShopPage: React.FC = () => {
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const { products, getWhatsAppUrl, categories } = useData();
+  const { products, getWhatsAppUrl, categories, whatIsYourProject } = useData();
   const { formatPrice } = useCurrency();
   const { addToCart, setCartOpen } = useCart();
   const [addedProductId, setAddedProductId] = useState<string | null>(null);
@@ -83,12 +83,30 @@ export const ShopPage: React.FC = () => {
     return Array.from(set);
   }, [products]);
 
-  // Item types
-  const allItemTypes = [
-    'Front Gates', 'Main Gates', 'Railing', 'Stair Railing', 
-    'Balcony Railing', 'Grills', 'Doors', 'Windows', 
-    'Boundary Wall Grills', 'Aluminum & Glass Partitions'
-  ];
+  // Live item types synced with Admin Panel (filtered by selectedCategory when active)
+  const allItemTypes = useMemo(() => {
+    const list: string[] = [];
+    const seen = new Set<string>();
+    const normCat = selectedCategory.trim().toLowerCase();
+    const relevantWips = normCat
+      ? whatIsYourProject.filter((w) => w.category.trim().toLowerCase() === normCat)
+      : whatIsYourProject;
+
+    relevantWips.forEach((w) => {
+      (w.subcategories || [])
+        .filter((s) => s.active !== false)
+        .forEach((s) => {
+          const clean = (s.title || '').trim();
+          if (!clean) return;
+          const key = clean.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            list.push(clean);
+          }
+        });
+    });
+    return list;
+  }, [whatIsYourProject, selectedCategory]);
 
   // Filtered and sorted products
   const filteredProducts = useMemo(() => {
@@ -111,9 +129,20 @@ export const ShopPage: React.FC = () => {
         return false;
       }
 
-      // Item
-      if (selectedItem && p.item.toLowerCase() !== selectedItem.toLowerCase()) {
-        return false;
+      // Item (supports singular/plural match e.g. Front Gate <-> Front Gates)
+      if (selectedItem) {
+        const selNorm = selectedItem.toLowerCase().trim().replace(/s$/, '');
+        const pItemNorm = (p.item || '').toLowerCase().trim().replace(/s$/, '');
+        const pSubNorm = (p.subcategory || '').toLowerCase().trim().replace(/s$/, '');
+        const matches =
+          pItemNorm === selNorm ||
+          pSubNorm === selNorm ||
+          pItemNorm.includes(selNorm) ||
+          selNorm.includes(pItemNorm) ||
+          (pSubNorm && (pSubNorm.includes(selNorm) || selNorm.includes(pSubNorm)));
+        if (!matches) {
+          return false;
+        }
       }
 
       // Material

@@ -129,10 +129,10 @@ export const WhatIsYourProjectPage: React.FC = () => {
     };
   };
 
-  // 2. Resolve Active Subcategories for the Category (merges WIP subcategories + Tab 2 Items + Catalog Products)
-  const categorySubcategories: ProjectSubcategoryItem[] = useMemo(() => {
-    if (!activeCategory) return [];
-    const catNorm = normalize(activeCategory.category);
+  // 2. Resolve Subcategories for any Project Category (uses live admin-managed subcategories & attaches matching Catalog Products)
+  const resolveSubcategoriesForCategory = (cat: WhatIsYourProjectItem | null): ProjectSubcategoryItem[] => {
+    if (!cat) return [];
+    const catNorm = normalize(cat.category);
     const catProducts = products.filter((p) => normalize(p.category) === catNorm);
 
     const baseSubs: ProjectSubcategoryItem[] = [];
@@ -147,13 +147,13 @@ export const WhatIsYourProjectPage: React.FC = () => {
       }
     };
 
-    if (activeCategory.subcategories && activeCategory.subcategories.length > 0) {
-      activeCategory.subcategories
+    if (Array.isArray(cat.subcategories)) {
+      cat.subcategories
         .filter(s => s.active !== false)
         .forEach((s) => pushOrMergeSub({ ...s, designs: [...(s.designs || [])] }, true));
-    } else if (activeCategory.designs && activeCategory.designs.length > 0) {
+    } else if (cat.designs && cat.designs.length > 0) {
       const grouped = new Map<string, ProjectDesignItem[]>();
-      activeCategory.designs.forEach(d => {
+      cat.designs.forEach(d => {
         const key = d.subcategory || d.itemType || 'General Designs';
         if (!grouped.has(key)) grouped.set(key, []);
         grouped.get(key)!.push(d);
@@ -163,8 +163,8 @@ export const WhatIsYourProjectPage: React.FC = () => {
           id: `synth-sub-${idx}`,
           title,
           slug: title.toLowerCase().replace(/[\s&]+/g, '-'),
-          description: `Explore custom fabricated ${title.toLowerCase()} designs for ${activeCategory.category}.`,
-          image: designs[0]?.image || activeCategory.image,
+          description: `Explore custom fabricated ${title.toLowerCase()} designs for ${cat.category}.`,
+          image: designs[0]?.image || cat.image,
           displayOrder: idx + 1,
           active: true,
           designs
@@ -172,43 +172,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
       });
     }
 
-    // Include Tab 2 Fabrication Items assigned to this Category
-    (pricingConfig.fabricationItems || []).forEach((fab, idx) => {
-      const fabCat = normalize(fab.category);
-      if (fabCat && (fabCat === catNorm || fabCat === 'all categories')) {
-        const matchingProd = catProducts.find(
-          (p) => itemLabelsMatch(p.subcategory || p.item, fab.title) || itemLabelsMatch(p.item, fab.shopItemQuery)
-        );
-        pushOrMergeSub({
-          id: `fab-sub-${fab.id || idx}`,
-          title: fab.title,
-          slug: fab.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-          description: fab.description || `Explore custom fabricated ${fab.title.toLowerCase()} designs for ${activeCategory.category}.`,
-          image: fab.image || matchingProd?.frontImage || matchingProd?.images?.[0] || activeCategory.image,
-          displayOrder: baseSubs.length + 1,
-          active: true,
-          designs: []
-        });
-      }
-    });
-
-    // Include any item type used by Catalog Products in this Category
-    catProducts.forEach((p, idx) => {
-      const label = (p.subcategory || p.item || '').trim();
-      if (!label) return;
-      pushOrMergeSub({
-        id: `prod-sub-${idx}-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`,
-        title: label,
-        slug: label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-        description: `Explore certified ${label.toLowerCase()} catalog products for ${activeCategory.category}.`,
-        image: p.frontImage || p.images?.[0] || activeCategory.image,
-        displayOrder: baseSubs.length + 1,
-        active: true,
-        designs: []
-      });
-    });
-
-    // Attach live matching Catalog Products onto each Subcategory (deduplicated, newest catalog products first)
+    // Attach live matching Catalog Products onto each active Subcategory (deduplicated, newest catalog products first)
     return baseSubs.map((sub) => {
       const existingDesigns = (sub.designs || []).filter((d) => d.active !== false);
       const matchingProds = catProducts.filter(
@@ -240,11 +204,24 @@ export const WhatIsYourProjectPage: React.FC = () => {
 
       return {
         ...sub,
-        image: sub.image || merged[0]?.image || activeCategory.image,
+        image: sub.image || merged[0]?.image || cat.image,
         designs: merged
       };
     });
-  }, [activeCategory, products, pricingConfig.fabricationItems]);
+  };
+
+  const subcategoriesByCategoryKey = useMemo(() => {
+    const map = new Map<string, ProjectSubcategoryItem[]>();
+    whatIsYourProject.forEach((cat) => {
+      map.set(cat.id || cat.category, resolveSubcategoriesForCategory(cat));
+    });
+    return map;
+  }, [whatIsYourProject, products]);
+
+  const categorySubcategories: ProjectSubcategoryItem[] = useMemo(() => {
+    if (!activeCategory) return [];
+    return subcategoriesByCategoryKey.get(activeCategory.id || activeCategory.category) || resolveSubcategoriesForCategory(activeCategory);
+  }, [activeCategory, subcategoriesByCategoryKey]);
 
   // 3. Resolve Active Subcategory
   const activeSubcategory: ProjectSubcategoryItem | null = useMemo(() => {
@@ -628,6 +605,13 @@ export const WhatIsYourProjectPage: React.FC = () => {
     navigate(`/what-is-your-project/${slug}`);
   };
 
+  // Helper for Direct Category -> Subcategory Navigation
+  const handleSelectCategorySubcategory = (cat: WhatIsYourProjectItem, sub: ProjectSubcategoryItem) => {
+    const catSlug = cat.category.toLowerCase().replace(/[\s&]+/g, '-');
+    const subSlug = (sub.slug || sub.title).toLowerCase().replace(/[\s&]+/g, '-');
+    navigate(`/what-is-your-project/${catSlug}/${subSlug}`);
+  };
+
   // Helper for Subcategory Card Navigation
   const handleSelectSubcategory = (sub: ProjectSubcategoryItem) => {
     if (!activeCategory) return;
@@ -782,7 +766,8 @@ export const WhatIsYourProjectPage: React.FC = () => {
           {/* Categories Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
             {whatIsYourProject.map((cat) => {
-              const subCount = cat.subcategories?.length || 0;
+              const catSubs = subcategoriesByCategoryKey.get(cat.id || cat.category) || [];
+              const subCount = catSubs.length;
               const desCount = cat.designs?.length || 0;
               return (
                 <div
@@ -832,19 +817,22 @@ export const WhatIsYourProjectPage: React.FC = () => {
                         {cat.tagline || cat.description}
                       </p>
 
-                      {/* Specs */}
-                      {(cat.gaugeSpec || cat.finishSpec) && (
-                        <div className="pt-1 flex flex-wrap gap-1.5 text-[10px] font-mono text-slate-300">
-                          {cat.gaugeSpec && (
-                            <span className="bg-black/60 border border-brand-light/40 px-2 py-0.5 rounded">
-                              Gauge: <strong className="text-brand-gold">{cat.gaugeSpec.split(' ')[0]}</strong>
-                            </span>
-                          )}
-                          {cat.finishSpec && (
-                            <span className="bg-black/60 border border-brand-light/40 px-2 py-0.5 rounded">
-                              Finish: <strong className="text-brand-gold">{cat.finishSpec.split(' ')[0]}</strong>
-                            </span>
-                          )}
+                      {/* Category Items */}
+                      {catSubs.length > 0 && (
+                        <div className="pt-1.5 flex flex-wrap gap-1.5 text-[10px] font-mono text-slate-200">
+                          {catSubs.map((sub) => (
+                            <button
+                              key={sub.id || sub.title}
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSelectCategorySubcategory(cat, sub);
+                              }}
+                              className="bg-black/60 hover:bg-brand-gold/15 border border-brand-light/40 hover:border-brand-gold/70 px-2 py-0.5 rounded text-slate-200 hover:text-brand-gold transition cursor-pointer"
+                            >
+                              {sub.title}
+                            </button>
+                          ))}
                         </div>
                       )}
                     </div>
@@ -888,25 +876,33 @@ export const WhatIsYourProjectPage: React.FC = () => {
                   {activeCategory.description || activeCategory.tagline}
                 </p>
 
-                {/* Specs Tags */}
-                <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-mono">
-                  {activeCategory.gaugeSpec && (
-                    <span className="bg-black/60 border border-brand-gold/30 px-2.5 py-1 rounded text-stone-300">
-                      <strong className="text-brand-gold">Gauge:</strong> {activeCategory.gaugeSpec}
-                    </span>
-                  )}
-                  {activeCategory.finishSpec && (
-                    <span className="bg-black/60 border border-brand-gold/30 px-2.5 py-1 rounded text-stone-300">
-                      <strong className="text-brand-gold">Finish:</strong> {activeCategory.finishSpec}
-                    </span>
-                  )}
-                  {activeCategory.location && (
+                {/* Category Items */}
+                {categorySubcategories.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1 text-[11px] font-mono">
+                    {categorySubcategories.map((sub) => (
+                      <button
+                        key={sub.id || sub.title}
+                        type="button"
+                        onClick={() => handleSelectSubcategory(sub)}
+                        className="bg-black/60 hover:bg-brand-gold/15 border border-brand-gold/30 hover:border-brand-gold px-2.5 py-1 rounded text-stone-200 hover:text-brand-gold transition cursor-pointer flex items-center gap-1.5"
+                      >
+                        <span>{sub.title}</span>
+                        <span className="text-[10px] text-brand-gold/80">
+                          ({sub.designs?.length || 0})
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {activeCategory.location && (
+                  <div className="flex flex-wrap gap-2 pt-0.5 text-[11px] font-mono">
                     <span className="bg-black/60 border border-brand-gold/30 px-2.5 py-1 rounded text-stone-300 flex items-center gap-1">
                       <MapPin className="w-3 h-3 text-brand-gold" />
                       <span>{activeCategory.location}</span>
                     </span>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {/* Direct Category Actions */}
                 <div className="pt-2 flex flex-wrap gap-3">
@@ -970,7 +966,7 @@ export const WhatIsYourProjectPage: React.FC = () => {
                   >
                     <span>{cat.category}</span>
                     <span className={`text-[9px] px-1.5 py-0.2 rounded font-mono ${isActive ? 'bg-black/20 text-brand-dark' : 'bg-black/60 text-brand-gold'}`}>
-                      {cat.subcategories?.length || cat.designs?.length || 0}
+                      {(subcategoriesByCategoryKey.get(cat.id || cat.category)?.length) || cat.subcategories?.length || cat.designs?.length || 0}
                     </span>
                   </button>
                 );
@@ -1245,24 +1241,6 @@ export const WhatIsYourProjectPage: React.FC = () => {
                         <p className="text-[11px] text-slate-400 font-sans line-clamp-2 leading-relaxed">
                           {design.description || `${activeSubcategory.title} architectural steelwork fabricated by Mughal Steel.`}
                         </p>
-
-                        {/* Specs Box */}
-                        {(design.gaugeSpec || design.finishSpec) && (
-                          <div className="bg-black/60 border border-brand-light/30 p-2 rounded text-[10px] space-y-0.5 font-mono">
-                            {design.gaugeSpec && (
-                              <div className="flex items-center justify-between text-stone-300">
-                                <span className="text-brand-gold">Gauge:</span>
-                                <span className="text-slate-300 truncate max-w-[65%]">{design.gaugeSpec}</span>
-                              </div>
-                            )}
-                            {design.finishSpec && (
-                              <div className="flex items-center justify-between text-stone-300">
-                                <span className="text-brand-gold">Finish:</span>
-                                <span className="text-slate-300 truncate max-w-[65%]">{design.finishSpec}</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
                       </div>
 
                       {/* Action Buttons: Add to Cart & Calculator */}

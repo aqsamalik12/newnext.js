@@ -1,17 +1,20 @@
 'use client';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Plus, Trash2, Save, RotateCcw, CheckCircle2, DollarSign, Layers,
   Sliders, Type, Search, Upload, Sparkles,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
-import type { AdminPricingAndCmsConfig, Product } from '../../types';
+import type { AdminPricingAndCmsConfig, Product, ProjectSubcategoryItem, WhatIsYourProjectItem } from '../../types';
+import { FALLBACK_IMAGE_URL } from '../../utils/imageFallback';
 
 export const AdminPricingCmsPanel: React.FC = () => {
   const {
     pricingConfig,
     updatePricingConfig,
     resetPricingConfig,
+    whatIsYourProject,
+    replaceWhatIsYourProject,
     products,
     updateProduct,
     deleteProduct,
@@ -22,6 +25,10 @@ export const AdminPricingCmsPanel: React.FC = () => {
   const [newCoating, setNewCoating] = useState('');
   const [prodQuery, setProdQuery] = useState('');
 
+  useEffect(() => {
+    setDraft(pricingConfig);
+  }, [pricingConfig]);
+
   const notify = (msg: string) => {
     setSavedNotice(msg);
     setTimeout(() => setSavedNotice((c) => (c === msg ? null : c)), 3200);
@@ -29,6 +36,64 @@ export const AdminPricingCmsPanel: React.FC = () => {
 
   const handleSaveAll = async () => {
     await updatePricingConfig(draft);
+
+    // Also keep whatIsYourProject subcategories synchronized with any item additions/deletions made here
+    const normalizedItems = (draft.fabricationItems || [])
+      .map((it) => ({
+        ...it,
+        title: (it.title || '').trim(),
+        category: (it.category || whatIsYourProject[0]?.category || 'Modern Home').trim(),
+      }))
+      .filter((it) => it.title.length > 0);
+
+    const existingSubById = new Map<string, ProjectSubcategoryItem>();
+    const existingSubByCatTitle = new Map<string, ProjectSubcategoryItem>();
+    whatIsYourProject.forEach((wip) => {
+      const catKey = wip.category.toLowerCase().trim();
+      (wip.subcategories || []).forEach((sub) => {
+        existingSubById.set(sub.id, sub);
+        existingSubByCatTitle.set(`${catKey}::${sub.title.toLowerCase().trim()}`, sub);
+      });
+    });
+
+    const nextWip: WhatIsYourProjectItem[] = whatIsYourProject.map((wip) => {
+      const catNorm = wip.category.toLowerCase().trim();
+      const assigned = normalizedItems.filter((it) => {
+        const ic = (it.category || '').toLowerCase().trim();
+        return ic === catNorm || ic === 'all categories';
+      });
+      const seenTitles = new Set<string>();
+      const nextSubs: ProjectSubcategoryItem[] = [];
+      assigned.forEach((it) => {
+        const titleNorm = it.title.toLowerCase().trim();
+        if (seenTitles.has(titleNorm)) return;
+        seenTitles.add(titleNorm);
+        const matched =
+          existingSubByCatTitle.get(`${catNorm}::${titleNorm}`) || existingSubById.get(it.id);
+        nextSubs.push({
+          id: matched?.id || it.id || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title: it.title,
+          slug: it.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+          description: it.description || matched?.description || `Custom fabricated ${it.title} designs for ${wip.category}.`,
+          image: it.image || matched?.image || wip.image || FALLBACK_IMAGE_URL,
+          displayOrder: nextSubs.length + 1,
+          active: true,
+          designs: matched?.designs || [],
+        });
+      });
+      const nextDesigns = nextSubs.flatMap((s) => s.designs || []);
+      return {
+        ...wip,
+        subcategories: nextSubs,
+        designs: nextDesigns,
+        itemsCount: nextDesigns.length,
+        primaryItem: nextSubs[0]?.title || '',
+        deliverables: nextSubs.map((s) => s.title).join(', '),
+        updatedAt: new Date().toISOString(),
+      };
+    });
+    await replaceWhatIsYourProject(nextWip);
+
     notify('All pricing rules, material tiers, fabrication items, 3D materials, and website texts saved live!');
   };
 
@@ -282,11 +347,12 @@ export const AdminPricingCmsPanel: React.FC = () => {
                 fabricationItems: [
                   ...d.fabricationItems,
                   {
-                    id: `fab-${Date.now()}`,
+                    id: `sub-${Date.now()}`,
                     title: 'New Fabrication Item',
                     urdu: '',
+                    category: whatIsYourProject[0]?.category || 'Modern Home',
                     description: 'Custom steel fabrication work.',
-                    shopItemQuery: 'Front Gates',
+                    shopItemQuery: 'New Fabrication Item',
                   },
                 ],
               }))
@@ -301,18 +367,35 @@ export const AdminPricingCmsPanel: React.FC = () => {
         <div className="space-y-2.5">
           {draft.fabricationItems.map((item, idx) => (
             <div key={item.id} className="p-3 rounded-xl bg-[#070C15] border border-slate-800 grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-              <div className="md:col-span-4">
+              <div className="md:col-span-3">
                 <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">Item Title</label>
                 <input
                   type="text"
                   value={item.title}
                   onChange={(e) => {
                     const next = [...draft.fabricationItems];
-                    next[idx] = { ...item, title: e.target.value };
+                    next[idx] = { ...item, title: e.target.value, shopItemQuery: e.target.value };
                     setDraft((d) => ({ ...d, fabricationItems: next }));
                   }}
                   className="w-full px-2.5 py-1.5 rounded bg-[#0C1322] border border-slate-700 text-white"
                 />
+              </div>
+              <div className="md:col-span-3">
+                <label className="block text-[9px] font-mono text-brand-gold uppercase mb-1">Category</label>
+                <select
+                  value={item.category || whatIsYourProject[0]?.category || 'Modern Home'}
+                  onChange={(e) => {
+                    const next = [...draft.fabricationItems];
+                    next[idx] = { ...item, category: e.target.value };
+                    setDraft((d) => ({ ...d, fabricationItems: next }));
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded bg-[#0C1322] border border-slate-700 text-white"
+                >
+                  {whatIsYourProject.map((w) => (
+                    <option key={w.id || w.category} value={w.category}>{w.category}</option>
+                  ))}
+                  <option value="All Categories">All Categories</option>
+                </select>
               </div>
               <div className="md:col-span-5">
                 <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">Description</label>
@@ -322,19 +405,6 @@ export const AdminPricingCmsPanel: React.FC = () => {
                   onChange={(e) => {
                     const next = [...draft.fabricationItems];
                     next[idx] = { ...item, description: e.target.value };
-                    setDraft((d) => ({ ...d, fabricationItems: next }));
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded bg-[#0C1322] border border-slate-700 text-white"
-                />
-              </div>
-              <div className="md:col-span-2">
-                <label className="block text-[9px] font-mono text-slate-400 uppercase mb-1">Catalogue Filter</label>
-                <input
-                  type="text"
-                  value={item.shopItemQuery}
-                  onChange={(e) => {
-                    const next = [...draft.fabricationItems];
-                    next[idx] = { ...item, shopItemQuery: e.target.value };
                     setDraft((d) => ({ ...d, fabricationItems: next }));
                   }}
                   className="w-full px-2.5 py-1.5 rounded bg-[#0C1322] border border-slate-700 text-white"
