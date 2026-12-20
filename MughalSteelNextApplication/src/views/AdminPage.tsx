@@ -1402,7 +1402,7 @@ export const AdminPage: React.FC = () => {
       finishSpec: item.finishSpec,
       deliverables: item.deliverables,
       status: item.status,
-      statusLabel: item.statusLabel,
+      statusLabel: item.statusLabel || (item.status === 'ongoing' ? 'Active On-Site Erection' : 'Completed & Handed Over'),
       image: item.image,
       link: item.link || '/portfolio',
       displayOrder: item.displayOrder || 1
@@ -6421,7 +6421,7 @@ export const AdminPage: React.FC = () => {
                 <div>
                   <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Full Fabrication Description *</label>
                   <textarea 
-                    rows={2.5} 
+                    rows={3} 
                     required 
                     value={projectForm.description} 
                     onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })}
@@ -7781,10 +7781,9 @@ export const AdminPage: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Status Badge Text *</label>
+                  <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Status Badge Text</label>
                   <input 
                     type="text" 
-                    required 
                     value={showcaseForm.statusLabel} 
                     onChange={(e) => setShowcaseForm({ ...showcaseForm, statusLabel: e.target.value })}
                     placeholder="e.g. Completed & Handed Over"
