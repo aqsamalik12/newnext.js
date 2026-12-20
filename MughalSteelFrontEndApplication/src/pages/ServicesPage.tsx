@@ -67,7 +67,7 @@ export const ServicesPage: React.FC = () => {
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" 
                 />
                 <div className="absolute top-4 left-4 bg-brand-dark/90 backdrop-blur-md border border-brand-gold/40 text-brand-gold text-xs font-mono font-bold px-2.5 py-1 rounded shadow">
-                  SERVICE 0{idx + 1}
+                  SERVICE {String(idx + 1).padStart(2, '0')}
                 </div>
                 <div className="absolute inset-0 bg-gradient-to-t from-brand-navy via-transparent to-transparent" />
               </div>

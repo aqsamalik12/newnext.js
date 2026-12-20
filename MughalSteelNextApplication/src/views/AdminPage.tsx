@@ -16,8 +16,48 @@ import {
 } from 'lucide-react';
 import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 import { getGoogleMapsEmbedUrl, getGoogleMapsDirectionsUrl } from '../utils/mapsHelper';
-import { AdminPricingCmsPanel } from '../components/admin/AdminPricingCmsPanel';
 import { MATERIAL_SPEC_TIERS } from '../utils/bilingualCatalog';
+
+const compressAdminImageFile = (file: File, maxWidth = 1200, quality = 0.8): Promise<string> =>
+  new Promise((resolve, reject) => {
+    if (!file.type.startsWith('image/')) {
+      reject(new Error('Please choose a valid image file.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read selected image.'));
+    reader.onload = () => {
+      const rawDataUrl = String(reader.result || '');
+      if (!rawDataUrl || file.type === 'image/svg+xml') {
+        resolve(rawDataUrl);
+        return;
+      }
+      const img = new window.Image();
+      img.onload = () => {
+        try {
+          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+          const targetW = Math.max(1, Math.round(img.width * scale));
+          const targetH = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawDataUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          const compressed = canvas.toDataURL('image/jpeg', quality);
+          resolve(compressed || rawDataUrl);
+        } catch {
+          resolve(rawDataUrl);
+        }
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
 
 const readImageAsDataUrl = (file: File, maxKb = 350): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -116,10 +156,10 @@ export const AdminPage: React.FC = () => {
     }
   }, [isAdmin, navigate]);
 
-  // Tab State (1: What Is Your Project, 2: Items, 3: Products, 4: Services, 5: Portfolio, 6: Our Team, + others)
+  // Tab State (1: What Is Your Project, 2: Items, 3: Products, 4: Services, 5: Complete Projects, 6: Client Service Feedback, 7: Portfolio, 8: Our Team, + others)
   const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'showcase' | 'items' | 'products' | 'services' | 'projects' | 'team' |
-    'categories' | 'quotes' | 'orders' | 'designs' | 'pricing_cms' | 'customers' | 'gallery' | 'testimonials' | 'blog' | 'messages' | 'settings' | 'logs'
+    'dashboard' | 'showcase' | 'items' | 'products' | 'services' | 'completed_projects' | 'testimonials' | 'projects' | 'team' |
+    'categories' | 'quotes' | 'orders' | 'designs' | 'customers' | 'blog' | 'messages' | 'settings' | 'logs'
   >('dashboard');
   const [wipItemsInput, setWipItemsInput] = useState('');
 
@@ -337,9 +377,12 @@ export const AdminPage: React.FC = () => {
   const [portfolioCategoryFilter, setPortfolioCategoryFilter] = useState('All');
   const [portfolioStatusFilter, setPortfolioStatusFilter] = useState('All');
 
-  // Visual Gallery CMS states
-  const [galleryCategoryFilter, setGalleryCategoryFilter] = useState('All');
-  const [gallerySearch, setGallerySearch] = useState('');
+  // Complete Projects & Upload states
+  const [completedProjectStatusFilter, setCompletedProjectStatusFilter] = useState<'all' | 'completed' | 'ongoing'>('all');
+  const [serviceNotice, setServiceNotice] = useState('');
+  const [isSavingService, setIsSavingService] = useState(false);
+  const [showcaseNotice, setShowcaseNotice] = useState('');
+  const [isSavingShowcase, setIsSavingShowcase] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [showProjectModal, setShowProjectModal] = useState(false);
   const [editingProject, setEditingProject] = useState<ProjectShowcase | null>(null);
@@ -1118,51 +1161,72 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleSaveService = (e: React.FormEvent) => {
+  const handleSaveService = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanTitle = serviceForm.title.trim();
+    const cleanDescription = serviceForm.description.trim();
+    if (!cleanTitle || !cleanDescription) {
+      setServiceNotice('Please enter both a Service Title and Service Overview.');
+      return;
+    }
+    const cleanImage = serviceForm.image.trim() || FALLBACK_IMAGE_URL;
     const feats = serviceForm.featuresString.split(',').map(s => s.trim()).filter(Boolean);
-    if (editingService) {
-      updateService({
-        ...editingService,
-        title: serviceForm.title,
-        icon: serviceForm.icon,
-        image: serviceForm.image,
-        description: serviceForm.description,
-        features: feats
-      });
-      addActivityLog('SERVICE_UPDATED', `Updated service: ${serviceForm.title}`);
-    } else {
-      addService({
-        title: serviceForm.title,
-        icon: serviceForm.icon,
-        image: serviceForm.image,
-        description: serviceForm.description,
-        features: feats
-      });
-      addActivityLog('SERVICE_CREATED', `Added new service: ${serviceForm.title}`);
+    setIsSavingService(true);
+    try {
+      if (editingService) {
+        await updateService({
+          ...editingService,
+          title: cleanTitle,
+          icon: serviceForm.icon || 'DoorClosed',
+          image: cleanImage,
+          description: cleanDescription,
+          features: feats
+        });
+        addActivityLog('SERVICE_UPDATED', `Updated service: ${cleanTitle}`);
+        setServiceNotice(`Service "${cleanTitle}" updated and published live on Website & /services.`);
+      } else {
+        await addService({
+          title: cleanTitle,
+          icon: serviceForm.icon || 'DoorClosed',
+          image: cleanImage,
+          description: cleanDescription,
+          features: feats
+        });
+        addActivityLog('SERVICE_CREATED', `Added new service: ${cleanTitle}`);
+        setServiceNotice(`Service "${cleanTitle}" added and published live on Website & /services.`);
+      }
+      setShowServiceModal(false);
+      setEditingService(null);
+      setTimeout(() => setServiceNotice(''), 5000);
+    } finally {
+      setIsSavingService(false);
     }
-    setShowServiceModal(false);
   };
 
-  const handleDeleteService = (id: string) => {
-    if (window.confirm('Are you sure you want to delete this fabrication service?')) {
-      deleteService(id);
+  const handleDeleteService = async (id: string) => {
+    if (window.confirm('Are you sure you want to delete this fabrication service? It will also be removed from the live website.')) {
+      await deleteService(id);
       addActivityLog('SERVICE_DELETED', `Deleted service ID: ${id}`);
+      setServiceNotice('Service deleted and removed from live Website & /services.');
+      setTimeout(() => setServiceNotice(''), 5000);
     }
   };
 
-  const handleSaveTestimonial = (e: React.FormEvent) => {
+  const handleSaveTestimonial = async (e: React.FormEvent) => {
     e.preventDefault();
-    addTestimonial({
-      name: testimonialForm.name,
-      location: testimonialForm.location || 'Pakistan',
+    const cleanName = testimonialForm.name.trim();
+    const cleanText = testimonialForm.text.trim();
+    if (!cleanName || !cleanText) return;
+    await addTestimonial({
+      name: cleanName,
+      location: testimonialForm.location.trim() || 'Pakistan',
       projectType: 'Architectural Fabrication',
       rating: testimonialForm.rating,
-      text: testimonialForm.text,
+      text: cleanText,
       featured: testimonialForm.featured,
       published: testimonialForm.published
     });
-    addActivityLog('TESTIMONIAL_CREATED', `Added testimonial from: ${testimonialForm.name}`);
+    addActivityLog('TESTIMONIAL_CREATED', `Added client feedback from: ${cleanName}`);
     setShowTestimonialModal(false);
   };
 
@@ -1346,25 +1410,47 @@ export const AdminPage: React.FC = () => {
     setShowShowcaseModal(true);
   };
 
-  const handleSaveShowcase = (e: React.FormEvent) => {
+  const handleSaveShowcase = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (editingShowcase) {
-      updateProjectShowcase({
-        ...editingShowcase,
-        ...showcaseForm
-      });
-      addActivityLog('SHOWCASE_UPDATED', `Updated project showcase: ${showcaseForm.title}`);
-    } else {
-      addProjectShowcase(showcaseForm);
-      addActivityLog('SHOWCASE_CREATED', `Added new project showcase: ${showcaseForm.title}`);
+    const cleanTitle = showcaseForm.title.trim();
+    if (!cleanTitle) return;
+    const payload = {
+      ...showcaseForm,
+      title: cleanTitle,
+      location: showcaseForm.location.trim() || 'Islamabad / Rawalpindi',
+      clientType: showcaseForm.clientType.trim() || 'Private Luxury Villa',
+      deliverables: showcaseForm.deliverables.trim() || 'Main Driveway Gate, Boundary Wall Grills',
+      statusLabel: showcaseForm.statusLabel.trim() || (showcaseForm.status === 'completed' ? 'Completed & Handed Over' : 'Active On-Site Erection'),
+      image: showcaseForm.image.trim() || FALLBACK_IMAGE_URL,
+    };
+    setIsSavingShowcase(true);
+    try {
+      if (editingShowcase) {
+        await updateProjectShowcase({
+          ...editingShowcase,
+          ...payload
+        });
+        addActivityLog('SHOWCASE_UPDATED', `Updated complete project: ${cleanTitle}`);
+        setShowcaseNotice(`Complete Project "${cleanTitle}" updated live on Homepage.`);
+      } else {
+        await addProjectShowcase(payload);
+        addActivityLog('SHOWCASE_CREATED', `Added complete project: ${cleanTitle}`);
+        setShowcaseNotice(`Complete Project "${cleanTitle}" added and published live on Homepage.`);
+      }
+      setShowShowcaseModal(false);
+      setEditingShowcase(null);
+      setTimeout(() => setShowcaseNotice(''), 5000);
+    } finally {
+      setIsSavingShowcase(false);
     }
-    setShowShowcaseModal(false);
   };
 
-  const handleDeleteShowcase = (id: string) => {
-    if (window.confirm("Are you sure you want to remove this project from What's Your Project?")) {
-      deleteProjectShowcase(id);
-      addActivityLog('SHOWCASE_DELETED', `Deleted showcase project ID: ${id}`);
+  const handleDeleteShowcase = async (id: string) => {
+    if (window.confirm('Are you sure you want to delete this Complete Project from the website?')) {
+      await deleteProjectShowcase(id);
+      addActivityLog('SHOWCASE_DELETED', `Deleted complete project ID: ${id}`);
+      setShowcaseNotice('Complete Project removed from Homepage.');
+      setTimeout(() => setShowcaseNotice(''), 5000);
     }
   };
 
@@ -1837,12 +1923,44 @@ export const AdminPage: React.FC = () => {
                 <Wrench className="w-4 h-4 text-brand-gold shrink-0" />
                 <span>4. Services</span>
               </div>
-              <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
+              <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
                 {services.length}
               </span>
             </button>
 
-            {/* 5. Portfolio */}
+            {/* 5. Complete Projects */}
+            <button 
+              onClick={() => setActiveTab('completed_projects')}
+              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                activeTab === 'completed_projects' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <CheckCircle2 className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>5. Complete Projects</span>
+              </div>
+              <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
+                {projectShowcases.length}
+              </span>
+            </button>
+
+            {/* 6. Client Service Feedback */}
+            <button 
+              onClick={() => setActiveTab('testimonials')}
+              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
+                activeTab === 'testimonials' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <MessageCircle className="w-4 h-4 text-brand-gold shrink-0" />
+                <span>6. Client Service Feedback</span>
+              </div>
+              <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
+                {testimonials.length}
+              </span>
+            </button>
+
+            {/* 7. Portfolio */}
             <button 
               onClick={() => setActiveTab('projects')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1851,14 +1969,14 @@ export const AdminPage: React.FC = () => {
             >
               <div className="flex items-center space-x-2.5">
                 <Building2 className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>5. Portfolio</span>
+                <span>7. Portfolio</span>
               </div>
               <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
                 {projects.length}
               </span>
             </button>
 
-            {/* 6. Our Team */}
+            {/* 8. Our Team */}
             <button 
               onClick={() => setActiveTab('team')}
               className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
@@ -1867,7 +1985,7 @@ export const AdminPage: React.FC = () => {
             >
               <div className="flex items-center space-x-2.5">
                 <ShieldCheck className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>6. Our Team</span>
+                <span>8. Our Team</span>
               </div>
               <span className="text-[10px] bg-brand-gold/10 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">
                 {teamMembers.length}
@@ -1905,12 +2023,6 @@ export const AdminPage: React.FC = () => {
               <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
                 {categories.length}
               </span>
-            </button>
-
-            {/* Master Pricing, 4-Tier Specs & CMS */}
-            <button onClick={() => setActiveTab('pricing_cms')} className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${activeTab === 'pricing_cms' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'}`}>
-              <div className="flex items-center space-x-2.5"><DollarSign className="w-4 h-4 text-brand-gold shrink-0" /><span>Pricing &amp; 4-Tier Specs</span></div>
-              <span className="text-[10px] bg-brand-gold/20 text-brand-gold px-1.5 py-0.5 rounded font-mono font-bold">LIVE</span>
             </button>
 
             {/* Quote Requests */}
@@ -1976,38 +2088,6 @@ export const AdminPage: React.FC = () => {
               </div>
               <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
                 {customerList.length}
-              </span>
-            </button>
-
-            {/* Visual Gallery */}
-            <button 
-              onClick={() => setActiveTab('gallery')}
-              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
-                activeTab === 'gallery' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
-              }`}
-            >
-              <div className="flex items-center space-x-2.5">
-                <Camera className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Visual Gallery</span>
-              </div>
-              <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
-                {projects.length}
-              </span>
-            </button>
-
-            {/* Testimonials / Reviews */}
-            <button 
-              onClick={() => setActiveTab('testimonials')}
-              className={`py-2 px-3 text-left rounded-lg flex items-center justify-between transition-all cursor-pointer ${
-                activeTab === 'testimonials' ? 'bg-brand-gold/15 text-brand-gold font-bold border border-brand-gold/40' : 'hover:bg-white/5 hover:text-stone-100'
-              }`}
-            >
-              <div className="flex items-center space-x-2.5">
-                <MessageCircle className="w-4 h-4 text-brand-gold shrink-0" />
-                <span>Testimonials &amp; Reviews</span>
-              </div>
-              <span className="text-[10px] bg-white/5 text-stone-300 px-1.5 py-0.5 rounded font-mono">
-                {testimonials.length}
               </span>
             </button>
 
@@ -2100,18 +2180,17 @@ export const AdminPage: React.FC = () => {
               {activeTab === 'dashboard' && 'Dashboard Overview'}
               {activeTab === 'showcase' && '1. What Is Your Project'}
               {activeTab === 'items' && '2. Fabrication Items Management'}
-              {activeTab === 'products' && '3. Catalog Products & 4-Tier Rate Specs'}
+              {activeTab === 'products' && '3. Products Management'}
               {activeTab === 'services' && '4. Services Management'}
-              {activeTab === 'projects' && '5. Portfolio Management'}
-              {activeTab === 'team' && '6. Our Team Management'}
-              {activeTab === 'categories' && 'Product Categories & 4-Tier Rate Specs'}
+              {activeTab === 'completed_projects' && '5. Complete Projects Management'}
+              {activeTab === 'testimonials' && '6. Client Service Feedback'}
+              {activeTab === 'projects' && '7. Portfolio Management'}
+              {activeTab === 'team' && '8. Our Team Management'}
+              {activeTab === 'categories' && 'Product Categories'}
               {activeTab === 'quotes' && 'Quote Requests'}
               {activeTab === 'orders' && 'Recent Orders'}
               {activeTab === 'designs' && 'Customer Designs / 3D Building Scans'}
-              {activeTab === 'pricing_cms' && 'Master Pricing, 4-Tier Specs & Website CMS'}
               {activeTab === 'customers' && 'Customers'}
-              {activeTab === 'gallery' && 'Visual Gallery'}
-              {activeTab === 'testimonials' && 'Testimonials / Reviews'}
               {activeTab === 'blog' && 'Blog / Editorial'}
               {activeTab === 'messages' && 'Client Messages / Inquiries'}
               {activeTab === 'settings' && 'Global Settings'}
@@ -3054,8 +3133,6 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* ------------------------------------------------------------- */}
-        {activeTab === 'pricing_cms' && <AdminPricingCmsPanel />}
-
         {/* TAB 7: CUSTOMERS DATABASE */}
         {/* ------------------------------------------------------------- */}
         {activeTab === 'customers' && (
@@ -3114,93 +3191,294 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* ------------------------------------------------------------- */}
-        {/* TAB 8: SERVICES MANAGEMENT (ADD / EDIT / DELETE) */}
+        {/* TAB 4: SERVICES MANAGEMENT (ADD / EDIT / DELETE — LIVE WEBSITE SYNC) */}
         {/* ------------------------------------------------------------- */}
         {activeTab === 'services' && (
           <div className="bg-brand-navy border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
-            <div className="flex justify-between items-center border-b border-brand-light/40 pb-4">
+            <div className="flex flex-col sm:flex-row justify-between sm:items-center border-b border-brand-light/40 pb-4 gap-3">
               <div>
-                <h3 className="font-heading font-bold text-sm uppercase text-stone-100">Fabrication Services Management</h3>
-                <p className="text-slate-400 text-[11px]">Add, edit, or remove fabrication and engineering expertise displayed on the website</p>
+                <h3 className="font-heading font-bold text-sm uppercase text-stone-100 flex items-center gap-2">
+                  <span>4. Fabrication Services Management</span>
+                  <span className="text-[10px] bg-brand-gold/15 text-brand-gold border border-brand-gold/40 px-2 py-0.5 rounded font-mono font-bold">
+                    {services.length} Live
+                  </span>
+                </h3>
+                <p className="text-slate-400 text-[11px]">
+                  Every service you add, edit, or delete here updates live on both the Homepage Services section and <code className="text-brand-gold">/services</code>.
+                </p>
               </div>
-              <button 
-                onClick={() => {
-                  setEditingService(null);
-                  setServiceForm({
-                    title: '',
-                    icon: 'DoorClosed',
-                    image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80',
-                    description: '',
-                    featuresString: 'CNC Laser Cut Precision, Automation Motor Ready, Anti-Corrosion Zinc Undercoat, 10-Year Structural Integrity'
-                  });
-                  setShowServiceModal(true);
-                }}
-                className="px-3.5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow hover:brightness-110"
-              >
-                <Plus className="w-4 h-4 text-brand-dark" />
-                <span>Add Fabrication Service</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/services"
+                  target="_blank"
+                  className="px-3 py-2 bg-white/5 hover:bg-white/10 text-stone-200 border border-brand-light/60 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <Eye className="w-3.5 h-3.5 text-brand-gold" />
+                  <span>Preview Live Services</span>
+                </Link>
+                <button 
+                  type="button"
+                  onClick={() => {
+                    setEditingService(null);
+                    setServiceForm({
+                      title: '',
+                      icon: 'DoorClosed',
+                      image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80',
+                      description: '',
+                      featuresString: 'CNC Laser Cut Precision, Automation Motor Ready, Anti-Corrosion Zinc Undercoat, 10-Year Structural Integrity'
+                    });
+                    setShowServiceModal(true);
+                  }}
+                  className="px-3.5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow hover:brightness-110"
+                >
+                  <Plus className="w-4 h-4 text-brand-dark" />
+                  <span>Add Fabrication Service</span>
+                </button>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {services.map(serv => (
-                <div key={serv.id} className="bg-brand-dark border border-brand-light/60 rounded-xl overflow-hidden shadow flex flex-col justify-between">
-                  <div>
-                    <div className="h-40 relative overflow-hidden">
-                      <img 
-                        src={serv.image || FALLBACK_IMAGE_URL} 
-                        alt={serv.title} 
-                        onError={handleImageError}
-                        className="w-full h-full object-cover" 
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-brand-dark via-transparent to-black/30"></div>
-                      <span className="absolute top-2.5 right-2.5 px-2 py-0.5 bg-black/70 border border-brand-gold/40 text-brand-gold font-mono text-[9px] font-bold uppercase rounded">
-                        {serv.icon || 'Fabrication'}
-                      </span>
-                    </div>
-                    <div className="p-4 space-y-2">
-                      <h4 className="font-heading font-bold text-sm text-stone-100">{serv.title}</h4>
-                      <p className="text-slate-400 text-[11px] line-clamp-2 leading-relaxed">{serv.description}</p>
-                      <div className="pt-2 border-t border-brand-light/30 space-y-1">
-                        {serv.features?.slice(0, 3).map((feat, i) => (
-                          <div key={i} className="flex items-center gap-1.5 text-[10px] text-slate-300">
-                            <CheckCircle2 className="w-3 h-3 text-brand-gold shrink-0" />
-                            <span className="truncate">{feat}</span>
-                          </div>
-                        ))}
+            {serviceNotice && (
+              <div className="px-4 py-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  {serviceNotice}
+                </span>
+                <button type="button" onClick={() => setServiceNotice('')} className="text-emerald-200 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {services.length === 0 ? (
+              <div className="bg-brand-dark border border-dashed border-brand-light/50 rounded-xl p-10 text-center space-y-2">
+                <p className="text-sm font-heading font-bold text-stone-200 uppercase">No Fabrication Services Yet</p>
+                <p className="text-xs text-slate-400">Click &quot;Add Fabrication Service&quot; above to publish your first service to the website.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {services.map((serv, idx) => (
+                  <div key={serv.id} className="bg-brand-dark border border-brand-light/60 rounded-xl overflow-hidden shadow flex flex-col justify-between">
+                    <div>
+                      <div className="h-40 relative overflow-hidden">
+                        <img 
+                          src={serv.image || FALLBACK_IMAGE_URL} 
+                          alt={serv.title} 
+                          onError={handleImageError}
+                          className="w-full h-full object-cover" 
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-brand-dark via-transparent to-black/30"></div>
+                        <span className="absolute top-2.5 left-2.5 px-2 py-0.5 bg-brand-dark/90 border border-brand-gold/40 text-brand-gold font-mono text-[9px] font-bold uppercase rounded">
+                          SERVICE {String(idx + 1).padStart(2, '0')}
+                        </span>
+                        <span className="absolute top-2.5 right-2.5 px-2 py-0.5 bg-black/70 border border-brand-gold/40 text-brand-gold font-mono text-[9px] font-bold uppercase rounded">
+                          {serv.icon || 'Fabrication'}
+                        </span>
+                      </div>
+                      <div className="p-4 space-y-2">
+                        <h4 className="font-heading font-bold text-sm text-stone-100">{serv.title}</h4>
+                        <p className="text-slate-400 text-[11px] line-clamp-2 leading-relaxed">{serv.description}</p>
+                        <div className="pt-2 border-t border-brand-light/30 space-y-1">
+                          {serv.features?.slice(0, 3).map((feat, i) => (
+                            <div key={i} className="flex items-center gap-1.5 text-[10px] text-slate-300">
+                              <CheckCircle2 className="w-3 h-3 text-brand-gold shrink-0" />
+                              <span className="truncate">{feat}</span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </div>
+                    <div className="p-4 pt-3 border-t border-brand-light/20 flex justify-end items-center gap-2">
+                      <button 
+                        type="button"
+                        onClick={() => {
+                          setEditingService(serv);
+                          setServiceForm({
+                            title: serv.title,
+                            icon: serv.icon || 'DoorClosed',
+                            image: serv.image || '',
+                            description: serv.description,
+                            featuresString: (serv.features || []).join(', ')
+                          });
+                          setShowServiceModal(true);
+                        }}
+                        className="px-2.5 py-1 text-slate-300 hover:text-brand-gold inline-flex items-center gap-1 bg-white/5 rounded cursor-pointer text-[10px] font-bold"
+                        title="Edit Service"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                        <span>Edit</span>
+                      </button>
+                      <button 
+                        type="button"
+                        onClick={() => handleDeleteService(serv.id)}
+                        className="p-1.5 text-slate-500 hover:text-red-400 inline-flex bg-white/5 rounded cursor-pointer"
+                        title="Delete Service"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="p-4 pt-0 border-t border-brand-light/20 flex justify-end items-center gap-2">
-                    <button 
-                      onClick={() => {
-                        setEditingService(serv);
-                        setServiceForm({
-                          title: serv.title,
-                          icon: serv.icon,
-                          image: serv.image,
-                          description: serv.description,
-                          featuresString: (serv.features || []).join(', ')
-                        });
-                        setShowServiceModal(true);
-                      }}
-                      className="p-1.5 text-slate-400 hover:text-brand-gold inline-flex bg-white/5 rounded cursor-pointer"
-                      title="Edit Service"
-                    >
-                      <Edit className="w-3.5 h-3.5" />
-                    </button>
-                    <button 
-                      onClick={() => handleDeleteService(serv.id)}
-                      className="p-1.5 text-slate-500 hover:text-red-400 inline-flex bg-white/5 rounded cursor-pointer"
-                      title="Delete Service"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
+                ))}
+              </div>
+            )}
+
+          </div>
+        )}
+
+        {/* ------------------------------------------------------------- */}
+        {/* TAB 5: COMPLETE PROJECTS MANAGEMENT (LIVE HOMEPAGE SYNC) */}
+        {/* ------------------------------------------------------------- */}
+        {activeTab === 'completed_projects' && (
+          <div className="bg-brand-navy border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
+            <div className="flex flex-col sm:flex-row justify-between sm:items-center border-b border-brand-light/40 pb-4 gap-3">
+              <div>
+                <h3 className="font-heading font-bold text-sm uppercase text-stone-100 flex items-center gap-2">
+                  <span>5. Complete Projects Management</span>
+                  <span className="text-[10px] bg-brand-gold/15 text-brand-gold border border-brand-gold/40 px-2 py-0.5 rounded font-mono font-bold">
+                    {projectShowcases.length} Projects
+                  </span>
+                </h3>
+                <p className="text-slate-400 text-[11px]">
+                  Manage Completed &amp; Ongoing site execution projects shown directly under Services on the Homepage.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <Link
+                  to="/#completed-projects"
+                  target="_blank"
+                  className="px-3 py-2 bg-white/5 hover:bg-white/10 text-stone-200 border border-brand-light/60 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
+                >
+                  <Eye className="w-3.5 h-3.5 text-brand-gold" />
+                  <span>Preview on Homepage</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleOpenAddShowcase}
+                  className="px-3.5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow hover:brightness-110"
+                >
+                  <Plus className="w-4 h-4 text-brand-dark" />
+                  <span>Add Complete Project</span>
+                </button>
+              </div>
+            </div>
+
+            {showcaseNotice && (
+              <div className="px-4 py-2.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center justify-between">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  {showcaseNotice}
+                </span>
+                <button type="button" onClick={() => setShowcaseNotice('')} className="text-emerald-200 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Status Filter Bar */}
+            <div className="flex flex-wrap items-center gap-2">
+              {([
+                { key: 'all', label: `All (${projectShowcases.length})` },
+                { key: 'completed', label: `Completed (${projectShowcases.filter(p => p.status === 'completed').length})` },
+                { key: 'ongoing', label: `Ongoing (${projectShowcases.filter(p => p.status === 'ongoing').length})` },
+              ] as const).map(tab => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setCompletedProjectStatusFilter(tab.key)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-heading font-bold uppercase tracking-wider border transition cursor-pointer ${
+                    completedProjectStatusFilter === tab.key
+                      ? 'bg-brand-gold text-brand-dark border-brand-gold'
+                      : 'bg-brand-dark text-stone-300 border-brand-light/50 hover:border-brand-gold/50'
+                  }`}
+                >
+                  {tab.label}
+                </button>
               ))}
             </div>
 
+            {projectShowcases.filter(p => completedProjectStatusFilter === 'all' || p.status === completedProjectStatusFilter).length === 0 ? (
+              <div className="bg-brand-dark border border-dashed border-brand-light/50 rounded-xl p-10 text-center space-y-2">
+                <p className="text-sm font-heading font-bold text-stone-200 uppercase">No Projects In This Filter</p>
+                <p className="text-xs text-slate-400">Click &quot;Add Complete Project&quot; to publish a new site handover to your homepage.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {projectShowcases
+                  .filter(p => completedProjectStatusFilter === 'all' || p.status === completedProjectStatusFilter)
+                  .map(item => {
+                    const scopeTags = String(item.deliverables || '')
+                      .split(',')
+                      .map(s => s.trim())
+                      .filter(Boolean);
+                    return (
+                      <div key={item.id} className="bg-brand-dark border border-brand-light/60 rounded-xl overflow-hidden shadow flex flex-col justify-between">
+                        <div>
+                          <div className="h-44 relative overflow-hidden bg-black">
+                            <img
+                              src={item.image || FALLBACK_IMAGE_URL}
+                              alt={item.title}
+                              onError={handleImageError}
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-brand-dark via-transparent to-black/30"></div>
+                            <span className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded font-mono text-[9px] font-bold uppercase border ${
+                              item.status === 'completed'
+                                ? 'bg-emerald-950/90 text-emerald-300 border-emerald-500/40'
+                                : 'bg-amber-950/90 text-amber-300 border-amber-500/40'
+                            }`}>
+                              {item.statusLabel || (item.status === 'completed' ? 'Completed' : 'Ongoing')}
+                            </span>
+                            {item.category && (
+                              <span className="absolute top-2.5 right-2.5 px-2 py-0.5 bg-black/75 border border-brand-gold/40 text-brand-gold font-mono text-[9px] font-bold uppercase rounded">
+                                {item.category}
+                              </span>
+                            )}
+                            <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-center justify-between text-[10px] font-mono">
+                              <span className="text-brand-gold font-bold flex items-center gap-1 truncate">
+                                <MapPin className="w-3 h-3 shrink-0" />
+                                <span className="truncate">{item.location}</span>
+                              </span>
+                              <span className="bg-black/70 px-2 py-0.5 rounded text-stone-300 border border-white/10 shrink-0">
+                                {item.clientType}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="p-4 space-y-2.5">
+                            <h4 className="font-heading font-bold text-sm text-stone-100 uppercase leading-snug">{item.title}</h4>
+                            {scopeTags.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                {scopeTags.slice(0, 4).map((tag, idx) => (
+                                  <span key={idx} className="bg-black/60 border border-brand-gold/30 px-2 py-0.5 rounded text-[10px] font-mono text-stone-200">
+                                    {tag}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="p-4 pt-3 border-t border-brand-light/20 flex justify-end items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditShowcase(item)}
+                            className="px-2.5 py-1 text-slate-300 hover:text-brand-gold inline-flex items-center gap-1 bg-white/5 rounded cursor-pointer text-[10px] font-bold"
+                            title="Edit Complete Project"
+                          >
+                            <Edit className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteShowcase(item.id)}
+                            className="p-1.5 text-slate-500 hover:text-red-400 inline-flex bg-white/5 rounded cursor-pointer"
+                            title="Delete Complete Project"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
           </div>
         )}
 
@@ -4213,233 +4491,17 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* ------------------------------------------------------------- */}
-        {/* TAB 10: PORTFOLIO & VISUAL GALLERY CMS (/gallery) */}
-        {/* ------------------------------------------------------------- */}
-        {activeTab === 'gallery' && (
-          <div className="bg-brand-navy border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
-            
-            {/* Header & Controls */}
-            <div className="flex flex-col sm:flex-row justify-between sm:items-center border-b border-brand-light/40 pb-4 gap-4">
-              <div>
-                <h3 className="font-heading font-black text-base uppercase text-stone-100 flex items-center gap-2">
-                  <Camera className="w-4 h-4 text-brand-gold" />
-                  <span>Portfolio & Visual Gallery Media CMS</span>
-                  <span className="text-[10px] bg-brand-gold/15 text-brand-gold border border-brand-gold/40 px-2 py-0.5 rounded font-mono font-bold">
-                    Public Photo Explorer
-                  </span>
-                </h3>
-                <p className="text-slate-400 text-[11px]">
-                  Curate high-definition multi-angle gallery photos and client visual showcase for <code className="text-brand-gold">/gallery</code>.
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <Link
-                  to="/gallery"
-                  target="_blank"
-                  className="px-3.5 py-2 bg-white/5 hover:bg-white/10 text-stone-200 border border-brand-light/60 rounded-lg text-xs font-bold flex items-center gap-1.5 transition"
-                >
-                  <Eye className="w-3.5 h-3.5 text-brand-gold" />
-                  <span>Preview Live Gallery</span>
-                </Link>
-
-                <button 
-                  type="button"
-                  onClick={() => {
-                    setEditingProject(null);
-                    setProjectForm({
-                      title: '',
-                      slug: '',
-                      category: categories[0]?.name || 'Housing Society',
-                      shortDescription: 'High-definition architectural steel fabrication and site installation photography.',
-                      projectType: 'Residential Luxury Villa',
-                      clientType: 'Private Residence',
-                      duration: '14 Days',
-                      materials: 'Grade A Mild Steel, CNC Laser Cut Sheet, Electrostatic Powder Coat',
-                      services: 'CAD Custom Design, CNC Laser Cutting, Structural Welding, On-Site Installation',
-                      location: 'Islamabad, Pakistan',
-                      completedDate: '2026',
-                      featured: true,
-                      displayOrder: 0,
-                      status: 'Completed',
-                      image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80',
-                      galleryImages: [
-                        'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80',
-                        'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1200&q=80'
-                      ],
-                      description: 'High-resolution architectural photography showcasing custom fabricated metal gates, railings, and security grills.',
-                      steelGrade: 'Grade A Structural Mild Carbon Steel',
-                      gauge: '14-Gauge (2.0mm)',
-                      finish: 'Matte Black Electrostatic Powder Coating',
-                      automation: 'Italian Heavy-Duty 800KG Sliding Motor',
-                      span: '14ft Width × 7.5ft Height',
-                      deliverablesString: 'Grand Driveway Gate, Boundary Wall Grills, Balcony Safety Railings'
-                    });
-                    setShowProjectModal(true);
-                  }}
-                  className="px-4 py-2.5 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider flex items-center gap-2 cursor-pointer shadow-lg hover:brightness-110 shrink-0"
-                >
-                  <Plus className="w-4 h-4 text-brand-dark" />
-                  <span>Add Portfolio Project</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Gallery Category Filter Bar */}
-            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-brand-dark p-3 rounded-lg border border-brand-light/40">
-              <div className="relative w-full sm:w-80">
-                <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={gallerySearch}
-                  onChange={(e) => setGallerySearch(e.target.value)}
-                  placeholder="Search photo albums & projects..."
-                  className="w-full bg-brand-navy border border-stone-700 rounded-md pl-9 pr-3 py-1.5 text-stone-200 text-xs focus:outline-none focus:border-brand-gold"
-                />
-              </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <span className="text-slate-400 text-[11px] font-bold uppercase shrink-0">Category:</span>
-                <select
-                  value={galleryCategoryFilter}
-                  onChange={(e) => setGalleryCategoryFilter(e.target.value)}
-                  className="bg-brand-navy border border-stone-700 rounded-md px-3 py-1.5 text-stone-200 text-xs focus:outline-none focus:border-brand-gold font-bold"
-                >
-                  <option value="All">All Categories</option>
-                  {['Main Gates', 'Steel Doors', 'Grills', 'Railings', 'Staircases', 'Steel Windows', 'Custom Fabrication', 'Commercial', 'Modern Home', 'Classical Home'].map((cat) => (
-                    <option key={cat} value={cat}>{cat}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Gallery Albums Visual Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {projects
-                .filter(p => {
-                  const s = gallerySearch.toLowerCase();
-                  const matchesSearch = !s || p.title.toLowerCase().includes(s) || p.category.toLowerCase().includes(s);
-                  const matchesCat = galleryCategoryFilter === 'All' || p.category.toLowerCase() === galleryCategoryFilter.toLowerCase();
-                  return matchesSearch && matchesCat;
-                })
-                .map(proj => {
-                  const gallery = proj.galleryImages && proj.galleryImages.length > 0
-                    ? proj.galleryImages
-                    : [proj.image || (proj as any).coverImage || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80'];
-
-                  return (
-                    <div key={proj.id} className="bg-brand-dark border border-brand-light/60 rounded-xl overflow-hidden shadow-xl space-y-3 p-3 group hover:border-brand-gold transition-all duration-300">
-                      
-                      {/* Main Cover */}
-                      <div className="relative aspect-[16/10] rounded-lg overflow-hidden bg-black">
-                        <img 
-                          src={gallery[0] || FALLBACK_IMAGE_URL} 
-                          alt={proj.title} 
-                          onError={handleImageError}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
-                        />
-                        <div className="absolute top-2 left-2 bg-black/80 px-2 py-0.5 rounded text-[10px] font-mono text-brand-gold font-bold border border-brand-gold/40">
-                          {proj.category}
-                        </div>
-                        <div className="absolute bottom-2 right-2 bg-black/80 px-2 py-0.5 rounded text-[10px] font-mono text-stone-300">
-                          {gallery.length} High-Res Angles
-                        </div>
-                      </div>
-
-                      {/* Multi-angle Thumbnails preview */}
-                      {gallery.length > 1 && (
-                        <div className="grid grid-cols-4 gap-1.5">
-                          {gallery.slice(0, 4).map((img, idx) => (
-                            <div key={idx} className="aspect-square rounded overflow-hidden border border-stone-800 bg-black">
-                              <img 
-                                src={img || FALLBACK_IMAGE_URL} 
-                                alt={`Angle ${idx + 1}`} 
-                                onError={handleImageError}
-                                className="w-full h-full object-cover" 
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Details & Quick Action */}
-                      <div className="flex items-center justify-between pt-2 border-t border-brand-light/20">
-                        <div className="min-w-0 pr-2">
-                          <h4 className="font-heading font-black text-xs text-stone-100 line-clamp-1 uppercase">
-                            {proj.title}
-                          </h4>
-                          <span className="text-[10px] text-slate-400 font-mono block truncate">
-                            {proj.location}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditingProject(proj);
-                              setProjectForm({
-                                title: proj.title,
-                                slug: proj.slug || '',
-                                category: proj.category,
-                                shortDescription: proj.shortDescription || '',
-                                projectType: proj.projectType || 'Residential Luxury Villa',
-                                clientType: proj.clientType || 'Private Residence',
-                                duration: proj.duration || '14 Days',
-                                materials: proj.materials || 'Grade A Mild Steel, CNC Laser Cut Sheet, Electrostatic Powder Coat',
-                                services: proj.services || 'CAD Custom Design, CNC Laser Cutting, Structural Welding, On-Site Installation',
-                                location: proj.location || 'Islamabad, Pakistan',
-                                completedDate: proj.completedDate || '2026',
-                                featured: Boolean(proj.featured),
-                                displayOrder: proj.displayOrder || 0,
-                                status: proj.status || 'Completed',
-                                image: proj.image || (proj as any).coverImage || gallery[0],
-                                galleryImages: gallery,
-                                description: proj.description || '',
-                                steelGrade: proj.specs?.steelGrade || 'Grade A Structural Mild Carbon Steel',
-                                gauge: proj.specs?.gauge || '14-Gauge (2.0mm) & 12-Gauge (2.5mm)',
-                                finish: proj.specs?.finish || 'Matte Black Electrostatic Powder Coating',
-                                automation: proj.specs?.automation || 'Italian Heavy-Duty 800KG Sliding Motor',
-                                span: proj.specs?.span || '14ft Width × 7.5ft Height',
-                                deliverablesString: (proj.deliverables || []).join(', ') || 'Main Grand Entrance Gate, Boundary Wall Grills, Balcony Safety Railings'
-                              });
-                              setShowProjectModal(true);
-                            }}
-                            className="px-2.5 py-1 bg-brand-gold/15 hover:bg-brand-gold hover:text-brand-dark text-brand-gold border border-brand-gold/40 rounded text-[10px] font-heading font-black uppercase transition cursor-pointer"
-                          >
-                            Manage
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteProject(proj.id)}
-                            className="p-1 text-slate-400 hover:text-red-400 bg-white/5 hover:bg-red-500/10 border border-brand-light/40 rounded cursor-pointer transition"
-                            title="Delete Portfolio Album"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-
-                    </div>
-                  );
-                })}
-            </div>
-
-          </div>
-        )}
-
-        {/* ------------------------------------------------------------- */}
-        {/* TAB 10: TESTIMONIALS & REVIEWS */}
+        {/* TAB 6: CLIENT SERVICE FEEDBACK (LIVE HOMEPAGE REVIEWS) */}
         {/* ------------------------------------------------------------- */}
         {activeTab === 'testimonials' && (
           <div className="bg-brand-navy border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-4">
               <div>
-                <h3 className="font-heading font-bold text-sm uppercase text-stone-100">Testimonials & Reviews Moderation</h3>
-                <p className="text-slate-400 text-[11px]">Moderate public customer satisfaction ratings and site feedback</p>
+                <h3 className="font-heading font-bold text-sm uppercase text-stone-100">6. Client Service Feedback</h3>
+                <p className="text-slate-400 text-[11px]">Add, publish, hide, or delete verified client reviews shown live on Homepage</p>
               </div>
               <button 
+                type="button"
                 onClick={() => {
                   setTestimonialForm({ name: '', location: '', rating: 5, text: '', featured: true, published: true });
                   setShowTestimonialModal(true);
@@ -4447,7 +4509,7 @@ export const AdminPage: React.FC = () => {
                 className="px-3.5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shadow hover:brightness-110"
               >
                 <Plus className="w-4 h-4 text-brand-dark" />
-                <span>Add Testimonial</span>
+                <span>Add Client Feedback</span>
               </button>
             </div>
 
@@ -4479,8 +4541,9 @@ export const AdminPage: React.FC = () => {
                       </td>
                       <td className="py-3 text-right space-x-2">
                         <button 
-                          onClick={() => {
-                            updateTestimonial({ ...t, published: !(t.published !== false) });
+                          type="button"
+                          onClick={async () => {
+                            await updateTestimonial({ ...t, published: !(t.published !== false) });
                             addActivityLog('TESTIMONIAL_STATUS', `Toggled publish state for: ${t.name}`);
                           }}
                           className="px-2 py-1 bg-white/5 hover:bg-brand-gold hover:text-brand-dark text-stone-200 border border-white/10 rounded text-[10px] font-bold transition cursor-pointer"
@@ -4488,8 +4551,10 @@ export const AdminPage: React.FC = () => {
                           {t.published !== false ? 'Hide' : 'Publish'}
                         </button>
                         <button 
-                          onClick={() => {
-                            deleteTestimonial(t.id);
+                          type="button"
+                          onClick={async () => {
+                            if (!window.confirm(`Delete client feedback from ${t.name}?`)) return;
+                            await deleteTestimonial(t.id);
                             addActivityLog('TESTIMONIAL_DELETED', `Deleted testimonial by: ${t.name}`);
                           }}
                           className="p-1 text-slate-500 hover:text-red-400 inline-flex cursor-pointer"
@@ -6557,19 +6622,19 @@ export const AdminPage: React.FC = () => {
       {/* ------------------------------------------------------------- */}
       {showServiceModal && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-fade-in">
+          <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-2xl animate-fade-in">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold">
                 {editingService ? 'Edit Fabrication Service' : 'Add Fabrication Service'}
               </h3>
-              <button onClick={() => setShowServiceModal(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setShowServiceModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleSaveService} className="space-y-3.5 text-xs">
               <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Service Title</label>
+                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Service Title *</label>
                 <input 
                   type="text" 
                   required 
@@ -6580,7 +6645,7 @@ export const AdminPage: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Icon Style</label>
                   <select 
@@ -6612,15 +6677,13 @@ export const AdminPage: React.FC = () => {
                           <input 
                             type="file" 
                             accept="image/*" 
-                            onChange={(e) => {
+                            onChange={async (e) => {
                               const file = e.target.files?.[0];
                               if (!file) return;
-                              const reader = new FileReader();
-                              reader.onload = (loadEvt) => {
-                                const dataUrl = loadEvt.target?.result as string;
+                              try {
+                                const dataUrl = await compressAdminImageFile(file);
                                 if (dataUrl) setServiceForm(prev => ({ ...prev, image: dataUrl }));
-                              };
-                              reader.readAsDataURL(file);
+                              } catch {}
                             }} 
                             className="hidden" 
                           />
@@ -6638,19 +6701,17 @@ export const AdminPage: React.FC = () => {
                     <label className="h-28 w-full rounded-lg border-2 border-dashed border-brand-gold/40 hover:border-brand-gold bg-brand-gold/5 hover:bg-brand-gold/10 transition flex flex-col items-center justify-center p-2 text-center cursor-pointer group">
                       <Upload className="w-5 h-5 text-brand-gold group-hover:scale-110 transition mb-1" />
                       <span className="text-[11px] font-bold text-stone-200 block">Upload Service Photo</span>
-                      <span className="text-[9px] text-stone-400 font-mono mt-0.5">Click to choose image file</span>
+                      <span className="text-[9px] text-stone-400 font-mono mt-0.5">Auto-optimized for live sync</span>
                       <input 
                         type="file" 
                         accept="image/*" 
-                        onChange={(e) => {
+                        onChange={async (e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
-                          const reader = new FileReader();
-                          reader.onload = (loadEvt) => {
-                            const dataUrl = loadEvt.target?.result as string;
+                          try {
+                            const dataUrl = await compressAdminImageFile(file);
                             if (dataUrl) setServiceForm(prev => ({ ...prev, image: dataUrl }));
-                          };
-                          reader.readAsDataURL(file);
+                          } catch {}
                         }} 
                         className="hidden" 
                       />
@@ -6660,9 +6721,20 @@ export const AdminPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Service Overview</label>
+                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Or Image URL (Optional)</label>
+                <input
+                  type="text"
+                  value={serviceForm.image}
+                  onChange={(e) => setServiceForm({ ...serviceForm, image: e.target.value })}
+                  placeholder="https://... or /your-image.jpg"
+                  className="w-full bg-brand-dark border border-stone-700 rounded-lg p-2 text-stone-200 font-mono text-[11px] focus:outline-none focus:border-brand-gold"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Service Overview *</label>
                 <textarea 
-                  rows={2.5} 
+                  rows={3} 
                   required 
                   value={serviceForm.description} 
                   onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })}
@@ -6683,11 +6755,15 @@ export const AdminPage: React.FC = () => {
               </div>
 
               <div className="flex justify-end gap-3 pt-3 border-t border-brand-light/30">
-                <button type="button" onClick={() => setShowServiceModal(false)} className="px-4 py-2 bg-white/5 text-stone-300 rounded-lg text-xs font-bold">
+                <button type="button" onClick={() => setShowServiceModal(false)} className="px-4 py-2 bg-white/5 text-stone-300 rounded-lg text-xs font-bold cursor-pointer">
                   Cancel
                 </button>
-                <button type="submit" className="px-5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider hover:brightness-110">
-                  Save Service
+                <button
+                  type="submit"
+                  disabled={isSavingService}
+                  className="px-5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider hover:brightness-110 disabled:opacity-60 cursor-pointer"
+                >
+                  {isSavingService ? 'Saving...' : (editingService ? 'Update Service' : 'Save Service')}
                 </button>
               </div>
             </form>
@@ -7545,7 +7621,7 @@ export const AdminPage: React.FC = () => {
       )}
 
       {/* ------------------------------------------------------------- */}
-      {/* MODAL: ADD / EDIT WHAT'S YOUR PROJECT SHOWCASE */}
+      {/* MODAL: ADD / EDIT COMPLETE PROJECT */}
       {/* ------------------------------------------------------------- */}
       {showShowcaseModal && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -7553,12 +7629,12 @@ export const AdminPage: React.FC = () => {
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <div>
                 <h3 className="font-heading font-black text-base uppercase text-brand-gold flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-brand-gold" />
-                  <span>{editingShowcase ? 'Edit Showcase Project' : 'Add Showcase Project'}</span>
+                  <CheckCircle2 className="w-4 h-4 text-brand-gold" />
+                  <span>{editingShowcase ? 'Edit Complete Project' : 'Add Complete Project'}</span>
                 </h3>
-                <p className="text-[10px] text-slate-400">Displayed on Homepage under &quot;What is Your Project?&quot;</p>
+                <p className="text-[10px] text-slate-400">Displayed live on Homepage under &quot;Complete Projects&quot;</p>
               </div>
-              <button onClick={() => setShowShowcaseModal(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setShowShowcaseModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -7616,15 +7692,15 @@ export const AdminPage: React.FC = () => {
               </div>
 
               {/* Direct Photo Upload & Preview */}
-              <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">
+              <div className="space-y-2">
+                <label className="block text-[10px] text-slate-300 uppercase font-bold">
                   Site / Project Picture (Direct Upload)
                 </label>
                 {showcaseForm.image ? (
                   <div className="relative h-44 w-full rounded-xl overflow-hidden border border-brand-gold/50 bg-[#070D18] flex items-center justify-center group">
                     <img 
                       src={showcaseForm.image} 
-                      alt="Showcase Preview" 
+                      alt="Complete Project Preview" 
                       onError={handleImageError}
                       className="w-full h-full object-cover rounded-lg" 
                     />
@@ -7635,15 +7711,13 @@ export const AdminPage: React.FC = () => {
                         <input 
                           type="file" 
                           accept="image/*" 
-                          onChange={(e) => {
+                          onChange={async (e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            const reader = new FileReader();
-                            reader.onload = (loadEvt) => {
-                              const dataUrl = loadEvt.target?.result as string;
+                            try {
+                              const dataUrl = await compressAdminImageFile(file);
                               if (dataUrl) setShowcaseForm(prev => ({ ...prev, image: dataUrl }));
-                            };
-                            reader.readAsDataURL(file);
+                            } catch {}
                           }} 
                           className="hidden" 
                         />
@@ -7661,24 +7735,29 @@ export const AdminPage: React.FC = () => {
                   <label className="h-36 w-full rounded-xl border-2 border-dashed border-brand-gold/40 hover:border-brand-gold bg-brand-gold/5 hover:bg-brand-gold/10 transition flex flex-col items-center justify-center p-3 text-center cursor-pointer group">
                     <Upload className="w-6 h-6 text-brand-gold group-hover:scale-110 transition mb-1" />
                     <span className="text-xs font-bold text-stone-200 block">Upload Site Photo</span>
-                    <span className="text-[10px] text-stone-400 font-mono mt-0.5">Click to choose image file (PNG, JPG, WEBP)</span>
+                    <span className="text-[10px] text-stone-400 font-mono mt-0.5">Auto-optimized for live sync (PNG, JPG, WEBP)</span>
                     <input 
                       type="file" 
                       accept="image/*" 
-                      onChange={(e) => {
+                      onChange={async (e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = (loadEvt) => {
-                          const dataUrl = loadEvt.target?.result as string;
+                        try {
+                          const dataUrl = await compressAdminImageFile(file);
                           if (dataUrl) setShowcaseForm(prev => ({ ...prev, image: dataUrl }));
-                        };
-                        reader.readAsDataURL(file);
+                        } catch {}
                       }} 
                       className="hidden" 
                     />
                   </label>
                 )}
+                <input
+                  type="text"
+                  value={showcaseForm.image}
+                  onChange={(e) => setShowcaseForm({ ...showcaseForm, image: e.target.value })}
+                  placeholder="Or paste Image URL (https://...)"
+                  className="w-full bg-brand-dark border border-stone-700 rounded-lg p-2 text-stone-200 font-mono text-[11px] focus:outline-none focus:border-brand-gold"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -7715,29 +7794,7 @@ export const AdminPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Steel Gauge Specification</label>
-                <input 
-                  type="text" 
-                  value={showcaseForm.gaugeSpec} 
-                  onChange={(e) => setShowcaseForm({ ...showcaseForm, gaugeSpec: e.target.value })}
-                  placeholder="e.g. 14-Gauge MS & ±0.1mm CNC Fiber Laser"
-                  className="w-full bg-brand-dark border border-stone-700 rounded-lg p-2 text-stone-100 focus:outline-none focus:border-brand-gold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Finishing Specification</label>
-                <input 
-                  type="text" 
-                  value={showcaseForm.finishSpec} 
-                  onChange={(e) => setShowcaseForm({ ...showcaseForm, finishSpec: e.target.value })}
-                  placeholder="e.g. Matte Jet-Black Electrostatic Powder Coat (200°C)"
-                  className="w-full bg-brand-dark border border-stone-700 rounded-lg p-2 text-stone-100 focus:outline-none focus:border-brand-gold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Scope / Deliverables</label>
+                <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Project Items / Deliverables (Comma separated)</label>
                 <input 
                   type="text" 
                   value={showcaseForm.deliverables} 
@@ -7751,15 +7808,16 @@ export const AdminPage: React.FC = () => {
                 <button 
                   type="button" 
                   onClick={() => setShowShowcaseModal(false)} 
-                  className="px-4 py-2 bg-white/5 hover:bg-white/10 text-stone-300 rounded-lg text-xs font-bold transition"
+                  className="px-4 py-2 bg-white/5 hover:bg-white/10 text-stone-300 rounded-lg text-xs font-bold transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button 
                   type="submit" 
-                  className="px-5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider hover:brightness-110 shadow-lg"
+                  disabled={isSavingShowcase}
+                  className="px-5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider hover:brightness-110 shadow-lg disabled:opacity-60 cursor-pointer"
                 >
-                  {editingShowcase ? 'Save Changes' : 'Add Showcase Project'}
+                  {isSavingShowcase ? 'Saving...' : (editingShowcase ? 'Save Changes' : 'Add Complete Project')}
                 </button>
               </div>
             </form>

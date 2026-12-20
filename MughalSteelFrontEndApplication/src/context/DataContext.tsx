@@ -282,6 +282,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(() => readLocalCollection('team_members', SEED_TEAM_MEMBERS));
   const [projectShowcases, setProjectShowcases] = useState<ProjectShowcaseItem[]>(() => readLocalCollection('project_showcases', SEED_PROJECT_SHOWCASES));
 
+  const servicesRef = useRef<ServiceItem[]>(services);
+  servicesRef.current = services;
+  const projectsRef = useRef<ProjectShowcase[]>(projects);
+  projectsRef.current = projects;
+  const teamMembersRef = useRef<TeamMember[]>(teamMembers);
+  teamMembersRef.current = teamMembers;
+  const projectShowcasesRef = useRef<ProjectShowcaseItem[]>(projectShowcases);
+  projectShowcasesRef.current = projectShowcases;
+
   const [whatIsYourProject, setWhatIsYourProject] = useState<WhatIsYourProjectItem[]>(() => {
     const saved = readLocalCollection<WhatIsYourProjectItem>('what_is_your_project', []);
     if (saved.length > 0 || hasLocalSnapshot('what_is_your_project')) {
@@ -430,24 +439,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       if (preferSnapshot('services')) {
-        setServices(snapshots.services.items as ServiceItem[]);
+        const nextServices = snapshots.services.items as ServiceItem[];
+        servicesRef.current = nextServices;
+        setServices(nextServices);
       }
       if (preferSnapshot('projects')) {
-        setProjects(snapshots.projects.items as ProjectShowcase[]);
+        const nextProjects = snapshots.projects.items as ProjectShowcase[];
+        projectsRef.current = nextProjects;
+        setProjects(nextProjects);
       }
       if (preferSnapshot('categories')) {
         setCategories(snapshots.categories.items as CategoryInfo[]);
       }
       if (preferSnapshot('team_members')) {
-        setTeamMembers(snapshots.team_members.items as TeamMember[]);
+        const nextTeam = snapshots.team_members.items as TeamMember[];
+        teamMembersRef.current = nextTeam;
+        setTeamMembers(nextTeam);
       }
       if (preferSnapshot('project_showcases')) {
-        setProjectShowcases(
-          (snapshots.project_showcases.items as ProjectShowcaseItem[]).map(item => ({
-            ...item,
-            statusLabel: ''
-          }))
-        );
+        const nextShowcases = snapshots.project_showcases.items as ProjectShowcaseItem[];
+        projectShowcasesRef.current = nextShowcases;
+        setProjectShowcases(nextShowcases);
       }
       if (preferSnapshot('what_is_your_project')) {
         const saved = snapshots.what_is_your_project.items as WhatIsYourProjectItem[];
@@ -758,6 +770,38 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const normalized = normalizeSavedWipItems(parsed);
             whatIsYourProjectRef.current = normalized;
             setWhatIsYourProject(normalized);
+          }
+        } catch {}
+      } else if (e.key === 'mfg_services' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            servicesRef.current = parsed;
+            setServices(parsed);
+          }
+        } catch {}
+      } else if (e.key === 'mfg_project_showcases' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            projectShowcasesRef.current = parsed;
+            setProjectShowcases(parsed);
+          }
+        } catch {}
+      } else if (e.key === 'mfg_projects' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            projectsRef.current = parsed;
+            setProjects(parsed);
+          }
+        } catch {}
+      } else if (e.key === 'mfg_team_members' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            teamMembersRef.current = parsed;
+            setTeamMembers(parsed);
           }
         } catch {}
       } else if (e.key === 'mfg_pricing_cms_config' && e.newValue) {
@@ -1361,24 +1405,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addService = async (service: Omit<ServiceItem, 'id'>): Promise<ServiceItem> => {
     const newServ: ServiceItem = {
       ...service,
-      id: `serv-${Date.now()}`
+      id: `serv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     };
-    const updated = [newServ, ...services];
+    const updated = [newServ, ...servicesRef.current];
+    servicesRef.current = updated;
     setServices(updated);
-    saveLocalCollection('services', updated);
+    await saveLocalCollection('services', updated);
     return newServ;
   };
 
   const updateService = async (service: ServiceItem) => {
-    const updated = services.map(s => s.id === service.id ? service : s);
+    const updated = servicesRef.current.map(s => s.id === service.id ? service : s);
+    servicesRef.current = updated;
     setServices(updated);
-    saveLocalCollection('services', updated);
+    await saveLocalCollection('services', updated);
   };
 
   const deleteService = async (id: string) => {
-    const updated = services.filter(s => s.id !== id);
+    const updated = servicesRef.current.filter(s => s.id !== id);
+    servicesRef.current = updated;
     setServices(updated);
-    saveLocalCollection('services', updated);
+    await saveLocalCollection('services', updated);
   };
 
   const addProject = async (project: Omit<ProjectShowcase, 'id'>): Promise<ProjectShowcase> => {
@@ -1522,45 +1569,51 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...member,
       id: `team-${Date.now()}`
     };
-    const updated = [...teamMembers, newMember];
+    const updated = [...teamMembersRef.current, newMember];
+    teamMembersRef.current = updated;
     setTeamMembers(updated);
-    saveLocalCollection('team_members', updated);
+    await saveLocalCollection('team_members', updated);
     return newMember;
   };
 
   const updateTeamMember = async (member: TeamMember) => {
-    const updated = teamMembers.map(m => m.id === member.id ? member : m);
+    const updated = teamMembersRef.current.map(m => m.id === member.id ? member : m);
+    teamMembersRef.current = updated;
     setTeamMembers(updated);
-    saveLocalCollection('team_members', updated);
+    await saveLocalCollection('team_members', updated);
   };
 
   const deleteTeamMember = async (id: string) => {
-    const updated = teamMembers.filter(m => m.id !== id);
+    const updated = teamMembersRef.current.filter(m => m.id !== id);
+    teamMembersRef.current = updated;
     setTeamMembers(updated);
-    saveLocalCollection('team_members', updated);
+    await saveLocalCollection('team_members', updated);
   };
 
   const addProjectShowcase = async (item: Omit<ProjectShowcaseItem, 'id'>): Promise<ProjectShowcaseItem> => {
     const newItem: ProjectShowcaseItem = {
       ...item,
-      id: `proj-showcase-${Date.now()}`
+      id: `proj-showcase-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     };
-    const updated = [...projectShowcases, newItem];
+    const updated = [newItem, ...projectShowcasesRef.current];
+    projectShowcasesRef.current = updated;
     setProjectShowcases(updated);
-    saveLocalCollection('project_showcases', updated);
+    await saveLocalCollection('project_showcases', updated);
     return newItem;
   };
 
   const updateProjectShowcase = async (item: ProjectShowcaseItem) => {
-    const updated = projectShowcases.map(p => p.id === item.id ? item : p);
+    const updated = projectShowcasesRef.current.map(p => p.id === item.id ? item : p);
+    projectShowcasesRef.current = updated;
     setProjectShowcases(updated);
-    saveLocalCollection('project_showcases', updated);
+    await saveLocalCollection('project_showcases', updated);
   };
 
   const deleteProjectShowcase = async (id: string) => {
-    const updated = projectShowcases.filter(p => p.id !== id);
+    const updated = projectShowcasesRef.current.filter(p => p.id !== id);
+    projectShowcasesRef.current = updated;
     setProjectShowcases(updated);
-    saveLocalCollection('project_showcases', updated);
+    await saveLocalCollection('project_showcases', updated);
   };
 
   const commitWhatIsYourProject = async (

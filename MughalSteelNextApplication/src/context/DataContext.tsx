@@ -435,6 +435,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(() => readLocalCollection('team_members', SEED_TEAM_MEMBERS));
   const [projectShowcases, setProjectShowcases] = useState<ProjectShowcaseItem[]>(() => readLocalCollection('project_showcases', SEED_PROJECT_SHOWCASES));
 
+  const servicesRef = useRef<ServiceItem[]>(services);
+  servicesRef.current = services;
+  const projectsRef = useRef<ProjectShowcase[]>(projects);
+  projectsRef.current = projects;
+  const teamMembersRef = useRef<TeamMember[]>(teamMembers);
+  teamMembersRef.current = teamMembers;
+  const projectShowcasesRef = useRef<ProjectShowcaseItem[]>(projectShowcases);
+  projectShowcasesRef.current = projectShowcases;
+  const testimonialsRef = useRef<Testimonial[]>(testimonials);
+  testimonialsRef.current = testimonials;
+
   const [whatIsYourProject, setWhatIsYourProject] = useState<WhatIsYourProjectItem[]>(() => {
     const saved = readLocalCollection<WhatIsYourProjectItem>('what_is_your_project', []);
     if (saved.length > 0 || hasLocalSnapshot('what_is_your_project')) {
@@ -637,24 +648,27 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
 
       if (preferSnapshot('services')) {
-        setServices(snapshots.services.items as ServiceItem[]);
+        const nextServices = snapshots.services.items as ServiceItem[];
+        servicesRef.current = nextServices;
+        setServices(nextServices);
       }
       if (preferSnapshot('projects')) {
-        setProjects(snapshots.projects.items as ProjectShowcase[]);
+        const nextProjects = snapshots.projects.items as ProjectShowcase[];
+        projectsRef.current = nextProjects;
+        setProjects(nextProjects);
       }
       if (preferSnapshot('categories')) {
         setCategories(snapshots.categories.items as CategoryInfo[]);
       }
       if (preferSnapshot('team_members')) {
-        setTeamMembers(snapshots.team_members.items as TeamMember[]);
+        const nextTeam = snapshots.team_members.items as TeamMember[];
+        teamMembersRef.current = nextTeam;
+        setTeamMembers(nextTeam);
       }
       if (preferSnapshot('project_showcases')) {
-        setProjectShowcases(
-          (snapshots.project_showcases.items as ProjectShowcaseItem[]).map(item => ({
-            ...item,
-            statusLabel: ''
-          }))
-        );
+        const nextShowcases = snapshots.project_showcases.items as ProjectShowcaseItem[];
+        projectShowcasesRef.current = nextShowcases;
+        setProjectShowcases(nextShowcases);
       }
       if (preferSnapshot('what_is_your_project')) {
         const saved = snapshots.what_is_your_project.items as WhatIsYourProjectItem[];
@@ -966,6 +980,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       const testimonialsData = adopt('testimonials');
       if (Array.isArray(testimonialsData)) {
+        testimonialsRef.current = testimonialsData as Testimonial[];
         setTestimonials(testimonialsData as Testimonial[]);
         void dbService.saveTestimonials(testimonialsData as Testimonial[]).catch(() => {});
         markIdbSnapshot('testimonials');
@@ -976,16 +991,28 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const value = adopt(key);
         if (Array.isArray(value)) {
           apply(value as T[]);
-          writeLocalCollection(key, value);
+          void saveLocalCollection(key, value).catch(() => {});
           markLocalSynced(key);
         }
       };
 
-      adoptCollection<ServiceItem>('services', setServices);
-      adoptCollection<ProjectShowcase>('projects', setProjects);
+      adoptCollection<ServiceItem>('services', (items) => {
+        servicesRef.current = items;
+        setServices(items);
+      });
+      adoptCollection<ProjectShowcase>('projects', (items) => {
+        projectsRef.current = items;
+        setProjects(items);
+      });
       adoptCollection<CategoryInfo>('categories', setCategories);
-      adoptCollection<TeamMember>('team_members', setTeamMembers);
-      adoptCollection<ProjectShowcaseItem>('project_showcases', setProjectShowcases);
+      adoptCollection<TeamMember>('team_members', (items) => {
+        teamMembersRef.current = items;
+        setTeamMembers(items);
+      });
+      adoptCollection<ProjectShowcaseItem>('project_showcases', (items) => {
+        projectShowcasesRef.current = items;
+        setProjectShowcases(items);
+      });
       adoptCollection<WhatIsYourProjectItem>('what_is_your_project', (items) => {
         const normalized = normalizeSavedWipItems(items);
         whatIsYourProjectRef.current = normalized;
@@ -1108,6 +1135,38 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const normalized = normalizeSavedWipItems(parsed);
             whatIsYourProjectRef.current = normalized;
             setWhatIsYourProject(normalized);
+          }
+        } catch {}
+      } else if (e.key === 'mfg_services' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            servicesRef.current = parsed;
+            setServices(parsed);
+          }
+        } catch {}
+      } else if (e.key === 'mfg_project_showcases' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            projectShowcasesRef.current = parsed;
+            setProjectShowcases(parsed);
+          }
+        } catch {}
+      } else if (e.key === 'mfg_projects' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            projectsRef.current = parsed;
+            setProjects(parsed);
+          }
+        } catch {}
+      } else if (e.key === 'mfg_team_members' && e.newValue) {
+        try {
+          const parsed = JSON.parse(e.newValue);
+          if (Array.isArray(parsed)) {
+            teamMembersRef.current = parsed;
+            setTeamMembers(parsed);
           }
         } catch {}
       } else if (e.key === 'mfg_pricing_cms_config' && e.newValue) {
@@ -1262,10 +1321,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const addTestimonial = async (test: Omit<Testimonial, 'id'>): Promise<Testimonial> => {
     const newTest: Testimonial = { ...test, id: `test-${Date.now()}` };
-    setTestimonials(prev => [...prev, newTest]);
+    const updated = [newTest, ...testimonialsRef.current];
+    testimonialsRef.current = updated;
+    setTestimonials(updated);
+    markCloudLocalChange('testimonials');
     await dbService.saveTestimonial(newTest);
     markIdbSnapshot('testimonials');
     markLocalChange('testimonials');
+    void pushRemoteState('testimonials', updated).catch(() => {});
     await updateStats();
     try {
       const res = await apiRequest('/api/admin/testimonials', {
@@ -1281,7 +1344,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const remoteId = extractRemoteId(res);
       if (remoteId) {
         newTest.remoteId = remoteId;
-        setTestimonials(prev => prev.map(item => item.id === newTest.id ? { ...item, remoteId } : item));
+        const withRemote = testimonialsRef.current.map(item => item.id === newTest.id ? { ...item, remoteId } : item);
+        testimonialsRef.current = withRemote;
+        setTestimonials(withRemote);
         await dbService.saveTestimonial(newTest);
       }
     } catch (_) {
@@ -1291,10 +1356,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateTestimonial = async (test: Testimonial) => {
-    setTestimonials(prev => prev.map(t => t.id === test.id ? test : t));
+    const updated = testimonialsRef.current.map(t => t.id === test.id ? test : t);
+    testimonialsRef.current = updated;
+    setTestimonials(updated);
+    markCloudLocalChange('testimonials');
     await dbService.saveTestimonial(test);
     markIdbSnapshot('testimonials');
     markLocalChange('testimonials');
+    void pushRemoteState('testimonials', updated).catch(() => {});
     const targetId = test.remoteId || test.id;
     if (!isGuid(targetId)) return;
     try {
@@ -1314,12 +1383,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const deleteTestimonial = async (id: string) => {
-    const existing = testimonials.find(t => t.id === id);
+    const existing = testimonialsRef.current.find(t => t.id === id);
     const targetId = existing?.remoteId || id;
-    setTestimonials(prev => prev.filter(t => t.id !== id));
+    const updated = testimonialsRef.current.filter(t => t.id !== id);
+    testimonialsRef.current = updated;
+    setTestimonials(updated);
+    markCloudLocalChange('testimonials');
     await dbService.deleteTestimonial(id);
     markIdbSnapshot('testimonials');
     markLocalChange('testimonials');
+    void pushRemoteState('testimonials', updated).catch(() => {});
     await updateStats();
     if (!isGuid(targetId)) return;
     try {
@@ -1594,24 +1667,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const addService = async (service: Omit<ServiceItem, 'id'>): Promise<ServiceItem> => {
     const newServ: ServiceItem = {
       ...service,
-      id: `serv-${Date.now()}`
+      id: `serv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     };
-    const updated = [newServ, ...services];
+    const updated = [newServ, ...servicesRef.current];
+    servicesRef.current = updated;
     setServices(updated);
-    saveLocalCollection('services', updated);
+    markCloudLocalChange('services');
+    await Promise.all([
+      saveLocalCollection('services', updated),
+      pushRemoteState('services', updated).catch(() => {}),
+    ]);
     return newServ;
   };
 
   const updateService = async (service: ServiceItem) => {
-    const updated = services.map(s => s.id === service.id ? service : s);
+    const updated = servicesRef.current.map(s => s.id === service.id ? service : s);
+    servicesRef.current = updated;
     setServices(updated);
-    saveLocalCollection('services', updated);
+    markCloudLocalChange('services');
+    await Promise.all([
+      saveLocalCollection('services', updated),
+      pushRemoteState('services', updated).catch(() => {}),
+    ]);
   };
 
   const deleteService = async (id: string) => {
-    const updated = services.filter(s => s.id !== id);
+    const updated = servicesRef.current.filter(s => s.id !== id);
+    servicesRef.current = updated;
     setServices(updated);
-    saveLocalCollection('services', updated);
+    markCloudLocalChange('services');
+    await Promise.all([
+      saveLocalCollection('services', updated),
+      pushRemoteState('services', updated).catch(() => {}),
+    ]);
   };
 
   const addProject = async (project: Omit<ProjectShowcase, 'id'>): Promise<ProjectShowcase> => {
@@ -1626,9 +1714,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       id: `proj-${Date.now()}`,
       slug: project.slug || slug
     };
-    const updated = [newProj, ...projects];
+    const updated = [newProj, ...projectsRef.current];
+    projectsRef.current = updated;
     setProjects(updated);
-    saveLocalCollection('projects', updated);
+    markCloudLocalChange('projects');
+    await Promise.all([
+      saveLocalCollection('projects', updated),
+      pushRemoteState('projects', updated).catch(() => {}),
+    ]);
 
     try {
       // Keep the stable local id. Previously the API id replaced it and the
@@ -1673,9 +1766,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateProject = async (project: ProjectShowcase) => {
-    const updated = projects.map(p => p.id === project.id ? project : p);
+    const updated = projectsRef.current.map(p => p.id === project.id ? project : p);
+    projectsRef.current = updated;
     setProjects(updated);
-    saveLocalCollection('projects', updated);
+    markCloudLocalChange('projects');
+    await Promise.all([
+      saveLocalCollection('projects', updated),
+      pushRemoteState('projects', updated).catch(() => {}),
+    ]);
     const targetId = project.remoteId || project.id;
     if (!isGuid(targetId)) return;
 
@@ -1711,11 +1809,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const deleteProject = async (id: string) => {
-    const existing = projects.find(p => p.id === id);
+    const existing = projectsRef.current.find(p => p.id === id);
     const targetId = existing?.remoteId || id;
-    const updated = projects.filter(p => p.id !== id);
+    const updated = projectsRef.current.filter(p => p.id !== id);
+    projectsRef.current = updated;
     setProjects(updated);
-    saveLocalCollection('projects', updated);
+    markCloudLocalChange('projects');
+    await Promise.all([
+      saveLocalCollection('projects', updated),
+      pushRemoteState('projects', updated).catch(() => {}),
+    ]);
     if (!isGuid(targetId)) return;
 
     try {
@@ -1755,45 +1858,75 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...member,
       id: `team-${Date.now()}`
     };
-    const updated = [...teamMembers, newMember];
+    const updated = [...teamMembersRef.current, newMember];
+    teamMembersRef.current = updated;
     setTeamMembers(updated);
-    saveLocalCollection('team_members', updated);
+    markCloudLocalChange('team_members');
+    await Promise.all([
+      saveLocalCollection('team_members', updated),
+      pushRemoteState('team_members', updated).catch(() => {}),
+    ]);
     return newMember;
   };
 
   const updateTeamMember = async (member: TeamMember) => {
-    const updated = teamMembers.map(m => m.id === member.id ? member : m);
+    const updated = teamMembersRef.current.map(m => m.id === member.id ? member : m);
+    teamMembersRef.current = updated;
     setTeamMembers(updated);
-    saveLocalCollection('team_members', updated);
+    markCloudLocalChange('team_members');
+    await Promise.all([
+      saveLocalCollection('team_members', updated),
+      pushRemoteState('team_members', updated).catch(() => {}),
+    ]);
   };
 
   const deleteTeamMember = async (id: string) => {
-    const updated = teamMembers.filter(m => m.id !== id);
+    const updated = teamMembersRef.current.filter(m => m.id !== id);
+    teamMembersRef.current = updated;
     setTeamMembers(updated);
-    saveLocalCollection('team_members', updated);
+    markCloudLocalChange('team_members');
+    await Promise.all([
+      saveLocalCollection('team_members', updated),
+      pushRemoteState('team_members', updated).catch(() => {}),
+    ]);
   };
 
   const addProjectShowcase = async (item: Omit<ProjectShowcaseItem, 'id'>): Promise<ProjectShowcaseItem> => {
     const newItem: ProjectShowcaseItem = {
       ...item,
-      id: `proj-showcase-${Date.now()}`
+      id: `proj-showcase-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     };
-    const updated = [...projectShowcases, newItem];
+    const updated = [newItem, ...projectShowcasesRef.current];
+    projectShowcasesRef.current = updated;
     setProjectShowcases(updated);
-    saveLocalCollection('project_showcases', updated);
+    markCloudLocalChange('project_showcases');
+    await Promise.all([
+      saveLocalCollection('project_showcases', updated),
+      pushRemoteState('project_showcases', updated).catch(() => {}),
+    ]);
     return newItem;
   };
 
   const updateProjectShowcase = async (item: ProjectShowcaseItem) => {
-    const updated = projectShowcases.map(p => p.id === item.id ? item : p);
+    const updated = projectShowcasesRef.current.map(p => p.id === item.id ? item : p);
+    projectShowcasesRef.current = updated;
     setProjectShowcases(updated);
-    saveLocalCollection('project_showcases', updated);
+    markCloudLocalChange('project_showcases');
+    await Promise.all([
+      saveLocalCollection('project_showcases', updated),
+      pushRemoteState('project_showcases', updated).catch(() => {}),
+    ]);
   };
 
   const deleteProjectShowcase = async (id: string) => {
-    const updated = projectShowcases.filter(p => p.id !== id);
+    const updated = projectShowcasesRef.current.filter(p => p.id !== id);
+    projectShowcasesRef.current = updated;
     setProjectShowcases(updated);
-    saveLocalCollection('project_showcases', updated);
+    markCloudLocalChange('project_showcases');
+    await Promise.all([
+      saveLocalCollection('project_showcases', updated),
+      pushRemoteState('project_showcases', updated).catch(() => {}),
+    ]);
   };
 
   const commitWhatIsYourProject = async (

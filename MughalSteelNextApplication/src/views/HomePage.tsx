@@ -8,7 +8,7 @@ import {
   Sparkles, CheckCircle2, CheckCircle, MessageCircle, MessageSquare, Play, Pause,
   Sliders, RefreshCw, X, Video, Award, Clock,
   MapPin, Check, Heart, Eye, Globe, Compass,
-  Layers, Package, Cog, User as UserIcon, Factory, Hammer,
+  Layers, Package, Cog, User as UserIcon, Factory, Hammer, Maximize2,
   Send, Mail, Phone, ChevronLeft, ChevronRight, Quote, Volume2, VolumeX
 } from 'lucide-react';
 import { useSEO } from '../utils/useSEO';
@@ -23,7 +23,7 @@ import { ShoppingBag } from 'lucide-react';
 
 export const HomePage: React.FC = () => {
   const location = useLocation();
-  const { products, testimonials, addTestimonial, getWhatsAppUrl, categories, projects, settings, whatIsYourProject } = useData();
+  const { products, testimonials, addTestimonial, getWhatsAppUrl, categories, projects, projectShowcases, services, settings, whatIsYourProject } = useData();
   const { formatPrice } = useCurrency();
 
   useSEO({
@@ -1132,12 +1132,11 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
       {/* ======================================================== */}
-      {/* 5. OUR PROJECTS: COMPLETED & ONGOING SITES PORTFOLIO     */}
-      {/* Shows Since 1994, 1,500+ Projects, and Active Sites      */}
       {/* ======================================================== */}
-      <section id="projects" className="cv-auto scroll-mt-24 w-full bg-[#080D17] border-b border-brand-light/40 py-20 md:py-24 relative">
-        <div id="portfolio" className="absolute -top-24 left-0 pointer-events-none" />
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+      {/* 3. OUR PROJECTS & SITE EXECUTION (HERITAGE & MILESTONES) */}
+      {/* ======================================================== */}
+      <section id="projects" className="cv-auto scroll-mt-24 w-full bg-[#080D17] border-b border-brand-light/40 py-16 md:py-20 relative">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
 
           {/* Section Header */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-brand-light/40 pb-6">
@@ -1215,185 +1214,321 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Interactive Status Filter Tabs: All vs Completed vs Ongoing Sites */}
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            {[
-              { id: 'all', label: 'All Projects (8)', badge: 'Overview' },
-              { id: 'completed', label: 'Executed Projects (5)', badge: '100% Verified', color: 'text-emerald-400' },
-              { id: 'ongoing', label: 'Active On-Site Installations (3)', badge: 'Live Erection', color: 'text-amber-400' }
-            ].map((tab) => {
-              const isActive = portfolioStatusTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  onClick={() => setPortfolioStatusTab(tab.id as any)}
-                  className={`px-5 py-2.5 rounded-lg font-heading font-bold text-xs uppercase tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer card-interactive ${isActive
-                      ? 'bg-brand-gold text-brand-dark shadow-[0_0_20px_rgba(204,160,75,0.4)] scale-105'
-                      : 'bg-brand-navy/80 border border-brand-light/60 text-stone-300 hover:border-brand-gold/60 hover:text-brand-gold'
-                    }`}
-                >
-                  <span className={`w-2 h-2 rounded-full ${tab.id === 'ongoing' ? 'bg-amber-400 animate-pulse' : tab.id === 'completed' ? 'bg-emerald-400' : 'bg-brand-gold'}`} />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+        </div>
+      </section>
 
-          {/* Project Categories Navbar (10 Categories + All) - Single Source of Truth */}
-          <div className="space-y-2 pt-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-heading font-black uppercase tracking-wider text-brand-gold flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-brand-gold" />
-                <span>Fabrication Categories ({activeCategories.length} Categories):</span>
-              </span>
-              {selectedProjectCategory !== 'All' && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedProjectCategory('All')}
-                  className="text-[11px] font-heading font-bold text-brand-gold hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <span>Show All Categories</span>
-                  <X className="w-3 h-3" />
-                </button>
-              )}
+      {/* ======================================================== */}
+      {/* 4. OUR SERVICES (LIVE FROM NAVBAR / ADMIN SERVICES CMS)  */}
+      {/* ======================================================== */}
+      <section id="services" className="cv-auto scroll-mt-24 w-full bg-brand-dark border-b border-brand-light/40 py-20 md:py-24">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
+
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-brand-light/40 pb-6">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-heading font-black uppercase tracking-widest rounded-full shadow-sm">
+                <Hammer className="w-3.5 h-3.5 text-brand-gold" />
+                <span>Industrial &amp; Architectural Expertise</span>
+              </div>
+              <h2 className="text-2xl sm:text-4xl lg:text-5xl font-heading font-black text-stone-100 uppercase tracking-wider flex flex-wrap items-center gap-2">
+                <span>STEEL FABRICATION</span>
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-gold via-amber-200 to-brand-gold drop-shadow">
+                  SERVICES
+                </span>
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300 font-sans max-w-3xl">
+                From CNC fiber laser cutting and hand-forged wrought iron to structural industrial trusses and architectural pivot glass facades, explore our live turnkey fabrication services.
+              </p>
             </div>
 
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-2.5 px-3 bg-brand-dark rounded-xl border border-brand-light/50 shadow-inner">
-              {['All', ...activeCategories.map(c => c.name)].map((catName) => {
-                const isSelected = selectedProjectCategory.toLowerCase() === catName.toLowerCase();
+            <Link
+              to="/services"
+              className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1.5 uppercase tracking-wider bg-black/60 px-4 py-2.5 rounded-lg border border-brand-gold/40 shadow-md hover:border-brand-gold transition shrink-0"
+            >
+              <span>View All Services ({services.length})</span>
+              <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+
+          {services.length === 0 ? (
+            <div className="bg-brand-navy border border-brand-light/50 rounded-xl p-10 text-center text-slate-400 text-xs">
+              Services are being updated. Contact us on WhatsApp for any custom steel fabrication requirement.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              {services.map((serv, idx) => {
+                const renderServiceIcon = (iconName: string) => {
+                  switch (iconName) {
+                    case 'DoorClosed': return <ShieldCheck className="w-5 h-5 text-brand-gold" />;
+                    case 'Hammer': return <Hammer className="w-5 h-5 text-brand-gold" />;
+                    case 'Layers': return <Layers className="w-5 h-5 text-brand-gold" />;
+                    case 'Shield': return <Shield className="w-5 h-5 text-brand-gold" />;
+                    case 'Maximize2': return <Maximize2 className="w-5 h-5 text-brand-gold" />;
+                    default: return <Factory className="w-5 h-5 text-brand-gold" />;
+                  }
+                };
                 return (
-                  <button
-                    key={`proj-nav-${catName}`}
-                    type="button"
-                    onClick={() => setSelectedProjectCategory(catName)}
-                    className={`px-3.5 py-1.5 rounded-lg text-xs font-heading font-bold uppercase transition-all whitespace-nowrap cursor-pointer shrink-0 card-interactive ${isSelected
-                        ? 'bg-brand-gold text-brand-dark shadow-[0_0_15px_rgba(204,160,75,0.4)] font-black scale-105'
-                        : 'bg-[#080D18] text-slate-300 hover:text-white border border-brand-light/60 hover:border-brand-gold/60'
-                      }`}
+                  <div
+                    key={serv.id}
+                    className="bg-brand-navy border border-brand-light/60 rounded-xl overflow-hidden flex flex-col justify-between group hover:border-brand-gold transition-all duration-300 shadow-xl card-interactive"
                   >
-                    {catName}
-                  </button>
+                    <div className="relative aspect-[4/3] overflow-hidden bg-black">
+                      <img
+                        src={serv.image || FALLBACK_IMAGE_URL}
+                        alt={serv.title}
+                        loading="lazy"
+                        decoding="async"
+                        onError={handleImageError}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                      />
+                      <div className="absolute top-4 left-4 bg-brand-dark/90 backdrop-blur-md border border-brand-gold/40 text-brand-gold text-xs font-mono font-bold px-2.5 py-1 rounded shadow">
+                        SERVICE {String(idx + 1).padStart(2, '0')}
+                      </div>
+                      <div className="absolute inset-0 bg-gradient-to-t from-brand-navy via-transparent to-transparent" />
+                    </div>
+
+                    <div className="p-6 space-y-4 flex-1 flex flex-col justify-between">
+                      <div className="space-y-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-xl bg-brand-gold/15 border border-brand-gold/40 flex items-center justify-center text-brand-gold shrink-0">
+                            {renderServiceIcon(serv.icon)}
+                          </div>
+                          <h3 className="font-heading text-base sm:text-lg font-bold text-stone-100 group-hover:text-brand-gold transition-colors tracking-wide leading-snug">
+                            {serv.title}
+                          </h3>
+                        </div>
+
+                        <p className="text-slate-300 text-xs sm:text-sm leading-relaxed font-sans line-clamp-3">
+                          {serv.description}
+                        </p>
+
+                        {Array.isArray(serv.features) && serv.features.length > 0 && (
+                          <div className="pt-2 border-t border-brand-light/40 space-y-1.5">
+                            <span className="text-[10px] font-heading font-bold text-brand-gold uppercase tracking-wider block">
+                              Key Highlights:
+                            </span>
+                            {serv.features.slice(0, 4).map((feat, i) => (
+                              <div key={i} className="flex items-center gap-2 text-xs text-slate-300">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-brand-gold shrink-0" />
+                                <span>{feat}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-4 border-t border-brand-light/40 flex items-center justify-between gap-3">
+                        <a
+                          href={getWhatsAppUrl(`Hello Mughal Steel, I am inquiring about your ${serv.title} service.`)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-xs text-emerald-400 hover:text-emerald-300 flex items-center gap-1.5 font-bold uppercase tracking-wider"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>WhatsApp</span>
+                        </a>
+
+                        <Link
+                          to="/quote"
+                          className="btn-gold text-[10px] py-2 px-3.5 uppercase font-bold flex items-center gap-1"
+                        >
+                          <span>Get Quote</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </Link>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
             </div>
+          )}
+
+        </div>
+      </section>
+
+      {/* ======================================================== */}
+      {/* 5. COMPLETE PROJECTS (LIVE FROM ADMIN COMPLETE PROJECTS) */}
+      {/* ======================================================== */}
+      <section id="completed-projects" className="cv-auto scroll-mt-24 w-full bg-[#080D17] border-b border-brand-light/40 py-20 md:py-24 relative">
+        <div id="portfolio" className="absolute -top-24 left-0 pointer-events-none" />
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
+
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-brand-light/40 pb-6">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-heading font-black uppercase tracking-widest rounded-full shadow-sm">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Verified Site Handovers &amp; Live Executions</span>
+              </div>
+              <h2 className="text-2xl sm:text-4xl lg:text-5xl font-heading font-black text-stone-100 uppercase tracking-wider flex flex-wrap items-center gap-2">
+                <span>COMPLETE</span>
+                <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-gold via-amber-200 to-brand-gold drop-shadow">
+                  PROJECTS
+                </span>
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-300 font-sans max-w-3xl">
+                Inspect our completed residential villas, farmhouses, commercial plazas, and active on-site installations executed across Pakistan.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <Link
+                to="/portfolio"
+                className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1.5 uppercase tracking-wider bg-black/60 px-4 py-2.5 rounded-lg border border-brand-gold/40 shadow-md hover:border-brand-gold transition"
+              >
+                <span>View Full Portfolio ({projects.length} Works)</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
           </div>
 
-          {/* Projects Showcase Cards Grid */}
           {(() => {
-            let filteredProjects = portfolioStatusTab === 'all'
-              ? projects
-              : projects.filter(p => (p.status || 'Completed').toLowerCase() === portfolioStatusTab.toLowerCase());
-
-            if (selectedProjectCategory !== 'All') {
-              const categoryFiltered = filteredProjects.filter(p => matchesProjectCategory(p, selectedProjectCategory));
-              if (categoryFiltered.length > 0) {
-                filteredProjects = categoryFiltered;
-              } else {
-                const anyMatching = projects.filter(p => matchesProjectCategory(p, selectedProjectCategory));
-                if (anyMatching.length > 0) {
-                  filteredProjects = anyMatching;
-                }
-              }
-            }
+            const completedCount = projectShowcases.filter(p => (p.status || 'completed').toLowerCase() === 'completed').length;
+            const ongoingCount = projectShowcases.filter(p => (p.status || '').toLowerCase() === 'ongoing').length;
+            const filteredShowcases = portfolioStatusTab === 'all'
+              ? projectShowcases
+              : projectShowcases.filter(p => (p.status || 'completed').toLowerCase() === portfolioStatusTab);
 
             return (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
-                {filteredProjects.map((proj) => {
-                  const isOngoing = (proj.status || '').toLowerCase() === 'ongoing';
-                  return (
-                    <div
-                      key={`proj-card-${proj.id}`}
-                      className="group bg-brand-navy border border-brand-light/60 rounded-xl overflow-hidden hover:border-brand-gold transition-all duration-300 shadow-2xl flex flex-col justify-between card-interactive"
-                    >
-                      {/* Image Header with Status Tag */}
-                      <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                        <img
-                          src={proj.image || (proj as any).coverImage || FALLBACK_IMAGE_URL}
-                          alt={proj.title}
-                          loading="lazy"
-                          decoding="async"
-                          onError={handleImageError}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+              <>
+                {/* Interactive Status Filter Tabs */}
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  {[
+                    { id: 'all', label: `All Projects (${projectShowcases.length})` },
+                    { id: 'completed', label: `Completed Projects (${completedCount})` },
+                    { id: 'ongoing', label: `Active On-Site (${ongoingCount})` }
+                  ].map((tab) => {
+                    const isActive = portfolioStatusTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPortfolioStatusTab(tab.id as any)}
+                        className={`px-5 py-2.5 rounded-lg font-heading font-bold text-xs uppercase tracking-wider transition-all duration-300 flex items-center gap-2 cursor-pointer card-interactive ${
+                          isActive
+                            ? 'bg-brand-gold text-brand-dark shadow-[0_0_20px_rgba(204,160,75,0.4)] scale-105'
+                            : 'bg-brand-navy/80 border border-brand-light/60 text-stone-300 hover:border-brand-gold/60 hover:text-brand-gold'
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${tab.id === 'ongoing' ? 'bg-amber-400 animate-pulse' : tab.id === 'completed' ? 'bg-emerald-400' : 'bg-brand-gold'}`} />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
-                        {/* Location Tag */}
-                        <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-stone-200">
-                          <span className="text-[11px] font-mono font-bold text-brand-gold flex items-center gap-1 drop-shadow">
-                            <MapPin className="w-3.5 h-3.5" />
-                            <span>{proj.location}</span>
-                          </span>
-                          <span className="text-[10px] font-mono bg-black/60 px-2 py-0.5 rounded text-stone-300 border border-white/10">
-                            {proj.clientType || proj.projectType || 'Project'}
-                          </span>
-                        </div>
-                      </div>
+                {/* Complete Projects Cards Grid */}
+                {filteredShowcases.length === 0 ? (
+                  <div className="bg-brand-navy border border-brand-light/50 rounded-xl p-10 text-center text-slate-400 text-xs">
+                    No projects found in this status filter yet.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 pt-2">
+                    {filteredShowcases.map((item) => {
+                      const isOngoing = (item.status || '').toLowerCase() === 'ongoing';
+                      const rawDeliverables: unknown = item.deliverables;
+                      const itemsList: string[] = Array.isArray(rawDeliverables)
+                        ? rawDeliverables.map((s) => String(s).trim()).filter(Boolean)
+                        : typeof rawDeliverables === 'string' && rawDeliverables.trim()
+                          ? rawDeliverables.split(',').map((s) => s.trim()).filter(Boolean)
+                          : [item.category || 'Complete On-Site Execution'];
 
-                      {/* Content Body */}
-                      <div className="p-5 space-y-3.5 flex-1 flex flex-col justify-between">
-                        <div className="space-y-2">
-                          <h3 className="font-heading font-black text-sm sm:text-base text-stone-100 group-hover:text-brand-gold transition-colors uppercase leading-snug">
-                            {proj.title}
-                          </h3>
+                      return (
+                        <div
+                          key={`complete-proj-${item.id}`}
+                          className="group bg-brand-navy border border-brand-light/60 rounded-xl overflow-hidden hover:border-brand-gold transition-all duration-300 shadow-2xl flex flex-col justify-between card-interactive"
+                        >
+                          <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
+                            <img
+                              src={item.image || FALLBACK_IMAGE_URL}
+                              alt={item.title}
+                              loading="lazy"
+                              decoding="async"
+                              onError={handleImageError}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
 
-                          {/* Project Items */}
-                          <div className="bg-black/50 border border-brand-light/40 p-2.5 rounded-lg space-y-1.5 text-[11px] font-sans">
-                            <div className="flex flex-wrap gap-1.5">
-                              {(() => {
-                                const rawDeliverables: unknown = proj.deliverables;
-                                const itemsList: string[] = Array.isArray(rawDeliverables)
-                                  ? rawDeliverables.map((s) => String(s).trim()).filter(Boolean)
-                                  : typeof rawDeliverables === 'string' && rawDeliverables.trim()
-                                    ? rawDeliverables.split(',').map((s) => s.trim()).filter(Boolean)
-                                    : [proj.category || 'Complete On-Site Execution'];
-                                return itemsList.map((deliv, dIdx) => (
-                                  <span
-                                    key={`${proj.id}-deliv-${dIdx}`}
-                                    className="bg-black/60 border border-brand-gold/30 px-2 py-0.5 rounded text-[10px] font-mono text-stone-200"
-                                  >
-                                    {deliv}
-                                  </span>
-                                ));
-                              })()}
+                            <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                              {item.category && (
+                                <span className="text-[10px] font-mono font-bold bg-black/80 text-brand-gold border border-brand-gold/40 px-2 py-0.5 rounded shadow">
+                                  {item.category}
+                                </span>
+                              )}
+                              <span className={`text-[9px] font-mono font-bold uppercase px-2 py-0.5 rounded shadow ${
+                                isOngoing
+                                  ? 'bg-amber-500/90 text-black'
+                                  : 'bg-emerald-600/90 text-white'
+                              }`}>
+                                {isOngoing ? 'Ongoing Site' : 'Completed'}
+                              </span>
+                            </div>
+
+                            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-stone-200">
+                              <span className="text-[11px] font-mono font-bold text-brand-gold flex items-center gap-1 drop-shadow">
+                                <MapPin className="w-3.5 h-3.5" />
+                                <span>{item.location}</span>
+                              </span>
+                              <span className="text-[10px] font-mono bg-black/60 px-2 py-0.5 rounded text-stone-300 border border-white/10">
+                                {item.clientType || 'Project'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="p-5 space-y-3.5 flex-1 flex flex-col justify-between">
+                            <div className="space-y-2.5">
+                              <h3 className="font-heading font-black text-sm sm:text-base text-stone-100 group-hover:text-brand-gold transition-colors uppercase leading-snug">
+                                {item.title}
+                              </h3>
+
+                              <div className="bg-black/50 border border-brand-light/40 p-2.5 rounded-lg">
+                                <div className="flex flex-wrap gap-1.5">
+                                  {itemsList.map((deliv, dIdx) => (
+                                    <span
+                                      key={`${item.id}-deliv-${dIdx}`}
+                                      className="bg-black/60 border border-brand-gold/30 px-2 py-0.5 rounded text-[10px] font-mono text-stone-200"
+                                    >
+                                      {deliv}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="pt-2 border-t border-brand-light/40 flex items-center justify-between gap-2">
+                              <a
+                                href={getWhatsAppUrl(`*COMPLETED PROJECT INQUIRY*\nI am interested in project: ${item.title} located at ${item.location}.\nPlease share complete technical drawing, material specifications, and quotation.`)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn-navy text-[10px] py-2 px-3.5 font-bold uppercase tracking-wider flex items-center gap-1.5 w-full justify-center"
+                              >
+                                <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>Inquire On Site</span>
+                              </a>
+
+                              <Link
+                                to="/quote"
+                                className="btn-gold text-[10px] py-2 px-3.5 font-bold uppercase tracking-wider flex items-center gap-1 shrink-0"
+                              >
+                                <span>Get Rate</span>
+                                <ArrowRight className="w-3 h-3" />
+                              </Link>
                             </div>
                           </div>
                         </div>
-
-                        {/* Action Buttons */}
-                        <div className="pt-2 border-t border-brand-light/40 flex items-center justify-between gap-2">
-                          <a
-                            href={getWhatsAppUrl(`*PROJECT INQUIRY*\nI am interested in project: ${proj.title} located at ${proj.location}.\nPlease share complete technical drawing, material specifications, and quotation.`)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn-navy text-[10px] py-2 px-3.5 font-bold uppercase tracking-wider flex items-center gap-1.5 w-full justify-center"
-                          >
-                            <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>Inquire On Site</span>
-                          </a>
-
-                          <Link
-                            to="/quote"
-                            className="btn-gold text-[10px] py-2 px-3.5 font-bold uppercase tracking-wider flex items-center gap-1 shrink-0"
-                          >
-                            <span>Get Rate</span>
-                            <ArrowRight className="w-3 h-3" />
-                          </Link>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             );
           })()}
 
           {/* Bottom Action Strip */}
           <div className="flex flex-wrap items-center justify-center gap-4 pt-4 border-t border-brand-light/30">
             <Link
-              to={selectedProjectCategory !== 'All' ? `/portfolio?category=${encodeURIComponent(selectedProjectCategory)}` : '/portfolio'}
+              to="/portfolio"
               className="btn-gold text-xs py-3 px-8 uppercase font-bold tracking-wider shadow-lg"
             >
-              <span>View All 10 Architectural Categories</span>
+              <span>View Complete Portfolio</span>
             </Link>
 
             <a
@@ -1445,52 +1580,36 @@ export const HomePage: React.FC = () => {
             </div>
           </div>
 
-          {/* Active Review Spotlight Card & Slider Controls */}
+          {/* Active Review Spotlight Card & Slider Controls (Live from Admin Client Service Feedback) */}
           {(() => {
-            const clientReviews = [
-              {
-                name: 'Ch. Tariq Mehmood',
-                location: 'Bahria Town Phase 7, Rawalpindi',
-                project: '14-Gauge CNC Laser Gate (MFG-001)',
-                image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80',
-                rating: 5,
-                text: 'The laser-cut precision on our 14ft main gate and electrostatic matte charcoal powder coating has zero flaws. Flawless execution from laser surveying to final installation.'
-              },
-              {
-                name: 'Engr. Bilal Aslam',
-                location: 'Sector F-7/2, Islamabad',
-                project: 'Oversized Pivot Entrance Door (MFD-004)',
-                image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80',
-                rating: 5,
-                text: 'The 5x10 ft pivot door swings effortlessly with a single finger touch. Structural anchoring completed with laser leveling and heavy duty German hinges. Exceptional quality.'
-              },
-              {
-                name: 'Malik Faisal',
-                location: 'DHA Phase 2, Islamabad',
-                project: 'Frameless Glass & Steel Railing (MFR-002)',
-                image: 'https://images.unsplash.com/photo-1509644851169-2acc08aa25b5?auto=format&fit=crop&w=800&q=80',
-                rating: 5,
-                text: 'Master craftsmanship and durable powder coating. The entire villa boundary grills, spiral stairs, and 60 running feet of tempered glass railings were installed right on schedule.'
-              },
-              {
-                name: 'Col. (R) Tariq Niazi',
-                location: 'Naval Anchorage, Islamabad',
-                project: 'Double-Leaf Heavy Security Gate',
-                image: 'https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=800&q=80',
-                rating: 5,
-                text: 'Impeccable structural rigidity with 12-gauge mild steel. Mughal Steel delivered on time and ensured automated Italian motor syncing without any vibration.'
-              },
-              {
-                name: 'Dr. Shahzad Mir',
-                location: 'Gulberg Greens, Islamabad',
-                project: 'Architectural Louvers & Spiral Stairs',
-                image: 'https://images.unsplash.com/photo-1582268611958-ebfd161ef9cf?auto=format&fit=crop&w=800&q=80',
-                rating: 5,
-                text: 'The spiral staircase in our central atrium is an absolute work of art. Certified weld quality and zero-flex load capacity even with 6 people on it.'
-              }
+            const fallbackImages = [
+              'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=80',
+              'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=80',
+              'https://images.unsplash.com/photo-1509644851169-2acc08aa25b5?auto=format&fit=crop&w=800&q=80',
+              'https://images.unsplash.com/photo-1600566753376-12c8ab7fb75b?auto=format&fit=crop&w=800&q=80',
+              'https://images.unsplash.com/photo-1582268611958-ebfd161ef9cf?auto=format&fit=crop&w=800&q=80'
             ];
 
-            const currentRev = clientReviews[activeReviewIndex % clientReviews.length];
+            const publishedTestimonials = testimonials.filter((t) => t.published !== false);
+            const clientReviews = publishedTestimonials.map((t, idx) => ({
+              name: t.name,
+              location: t.location || 'Pakistan',
+              project: t.projectType || 'Architectural Fabrication Project',
+              image: (t as any).image || fallbackImages[idx % fallbackImages.length],
+              rating: Math.max(1, Math.min(5, Number(t.rating) || 5)),
+              text: t.text
+            }));
+
+            if (clientReviews.length === 0) {
+              return (
+                <div className="bg-brand-navy border border-brand-light/50 rounded-xl p-10 text-center text-slate-400 text-xs">
+                  No published client reviews yet. Click &quot;+ Add Your Project Review&quot; above to share your feedback.
+                </div>
+              );
+            }
+
+            const safeIdx = activeReviewIndex % clientReviews.length;
+            const currentRev = clientReviews[safeIdx];
 
             return (
               <div
@@ -1559,7 +1678,7 @@ export const HomePage: React.FC = () => {
                             <ChevronLeft className="w-4 h-4" />
                           </button>
                           <span className="text-xs font-mono font-bold text-slate-400 px-1">
-                            {activeReviewIndex + 1} / {clientReviews.length}
+                            {safeIdx + 1} / {clientReviews.length}
                           </span>
                           <button
                             onClick={() => setActiveReviewIndex((prev) => (prev + 1) % clientReviews.length)}
@@ -1579,7 +1698,7 @@ export const HomePage: React.FC = () => {
                 {/* Thumbnail Strip: Click any review to jump directly */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 pt-2">
                   {clientReviews.map((rev, idx) => {
-                    const isActive = idx === activeReviewIndex;
+                    const isActive = idx === safeIdx;
                     return (
                       <button
                         key={idx}
@@ -1638,462 +1757,6 @@ export const HomePage: React.FC = () => {
               <span>View All Verified Client Reviews</span>
             </Link>
           </div>
-
-        </div>
-      </section>
-
-      {/* ======================================================== */}
-      {/* 5. OUR SPECIALIZED SERVICES (WITH LARGE PROMINENT PHOTOS) */}
-      {/* Placed Below Client Reviews with Big Image Showcase     */}
-      {/* ======================================================== */}
-      <section id="services" className="cv-auto scroll-mt-24 w-full bg-[#080D17] border-b border-brand-light/40 py-20 md:py-24">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 border-b border-brand-light/40 pb-6">
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 px-3 py-1 bg-brand-gold/15 border border-brand-gold/40 text-brand-gold text-[10px] font-heading font-black uppercase tracking-widest rounded-full shadow-sm">
-                <Hammer className="w-3.5 h-3.5 text-brand-gold" />
-                <span>Full-Spectrum Fabrication Capabilities</span>
-              </div>
-              <h2 className="text-2xl sm:text-4xl lg:text-5xl font-heading font-black text-stone-100 uppercase tracking-wider flex flex-wrap items-center gap-2">
-                <span>OUR SPECIALIZED</span>
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-gold via-amber-200 to-brand-gold drop-shadow">
-                  FABRICATION SERVICES
-                </span>
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-300 font-sans max-w-3xl">
-                Precision mild steel fabrication, hand-forged wrought iron, and architectural glass systems accompanied by dedicated on-site engineering and certified 10-year structural warranty.
-              </p>
-            </div>
-
-            <Link
-              to="/services"
-              className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1.5 uppercase tracking-wider bg-black/60 px-4 py-2.5 rounded-lg border border-brand-gold/40 shadow-md hover:border-brand-gold transition shrink-0"
-            >
-              <span>View All Services</span>
-              <ArrowRight className="w-4 h-4" />
-            </Link>
-          </div>
-
-          {/* Interactive Service Switcher Tabs */}
-          {(() => {
-            const allServicesList = [
-              {
-                id: 'srv-1',
-                title: 'Steel Fabrication & CNC Laser Works',
-                shortTitle: 'CNC Laser & Mild Steel',
-                subtitle: 'High-Tensile Structural Mild Steel (14G / 16G Certified) & Millimeter CNC Laser Precision',
-                image: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80',
-                desc: 'High-tensile CNC laser cut gates, security boundary grills, and heavy structural warehouse trusses.',
-                fullDescription: 'Mughal Steel Fabrication delivers turnkey architectural steel fabrication solutions combining heavy structural carbon steel box channels with ±0.1mm fiber laser-cut steel sheets. Every assembly is precision welded, anti-rust zinc-primed, and oven-baked with electrostatic polyester powder coat for extreme longevity.',
-                badge: '14G/16G Certified MS',
-                specs: [
-                  '14-Gauge (2.0mm) & 12-Gauge (2.5mm) Certified Mild Steel Frame',
-                  'High-Speed CNC Fiber Laser Tolerance: ±0.1mm',
-                  'Hot-Zinc Anti-Rust Primer & Electrostatic Powder Oven Bake (200°C)',
-                  'Italian / German Automated Gate Motor Compatibility',
-                  'Heavy-Duty Ball-Bearing Hinges & High-Tensile Ground Anchor Bolts'
-                ],
-                deliverables: [
-                  'Main Villa Driveway Sliding & Swing Gates',
-                  'Telescopic & Bi-Fold High-Clearance Driveway Gates',
-                  'Security Window Grills & French Sliding Frames',
-                  'Boundary Wall Security Panels & Anti-Climb Spikes',
-                  'Architectural Facade Louver Cladding'
-                ],
-                process: [
-                  '1. On-Site Digital Laser Survey & Sizing',
-                  '2. 3D CAD Shop Drawing & Motif Blueprint Approval',
-                  '3. CNC Fiber Laser Plate Cutting',
-                  '4. Precision TIG/MIG Structural Welding',
-                  '5. 7-Stage Anti-Corrosion Treatment & Oven Bake',
-                  '6. On-Site Precision Laser Leveling & Installation'
-                ],
-                categoryLink: '/categories/modern-home',
-                categoryLabel: 'View Modern Home Category Designs'
-              },
-              {
-                id: 'srv-2',
-                title: 'Wrought Iron & Classical Artisan Work',
-                shortTitle: 'Wrought Iron Artisan',
-                subtitle: 'Master Hand-Forged Solid Carbon Steel Scrolls, Haveli Archways & Antique Patinas',
-                image: 'https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1200&q=80',
-                desc: 'Hand-forged ornamental scrolls, haveli gates, and antique gold balustrades.',
-                fullDescription: 'Preserving centuries of Mughal and European blacksmith artistry, our master artisans hand-forge solid carbon steel bars on heavy anvils to craft bespoke ornamental scrolls, acanthus leaves, classical rosettes, and antique brass accents.',
-                badge: 'Hand-Forged Solid MS',
-                specs: [
-                  'Solid Heavy Carbon Steel Bars (16mm to 25mm solid forged)',
-                  'Hand-Hammered Ornamental Scrolls & Cast Monograms',
-                  'Triple-Coat Antique Patina (Spanish Gold, Roman Bronze, Copper Rust-Proof)',
-                  'Concealed Heavy Anchor Bolts for Masonry Pillars',
-                  '10-Year Structural & Anti-Corrosion Guarantee'
-                ],
-                deliverables: [
-                  'Grand Classical Entrance Gates with Family Monograms',
-                  'Majestic Curved Balcony Railings & Terrace Barriers',
-                  'Artisan Wrought Iron Double Front Doors',
-                  'Spiral Staircases with Ornate Gold Balusters',
-                  'Garden Estate Gazebos & Classical Pergolas'
-                ],
-                process: [
-                  '1. Heritage Motif Consultation & Elevation Study',
-                  '2. Full-Scale 1:1 Scale Blacksmith Template Drawing',
-                  '3. Traditional Forge Heating & Hand-Hammering',
-                  '4. Structural Framework Joinery & Grind Finishing',
-                  '5. Hand-Rubbed Antique Metallic Patina Application',
-                  '6. White-Glove On-Site Erection & Leveling'
-                ],
-                categoryLink: '/categories/classical-home',
-                categoryLabel: 'View Classical Home Category Designs'
-              },
-              {
-                id: 'srv-3',
-                title: 'Aluminum & Glass Pivot Systems',
-                shortTitle: 'Aluminum & Glass Systems',
-                subtitle: 'Architectural Pivot Doors, Thermally Isolated Facades & Acoustic Laminated Glass Systems',
-                image: 'https://images.unsplash.com/photo-1600607687644-c7171b42498f?auto=format&fit=crop&w=1200&q=80',
-                desc: 'Thermally isolated pivot doors, glass balustrades, and soundproof partitions.',
-                fullDescription: 'Ultra-slim architectural aluminum framing paired with high-performance 12mm tempered or acoustic double-glazed glass. Engineered for modern villa pivot entrance doors, office glass partitions, frameless balcony balustrades, and expansive sliding patio enclosures.',
-                badge: 'German Hydraulic Pivot',
-                specs: [
-                  'Commercial-Grade 6063-T6 Thermal-Break Aluminum Extrusions',
-                  '12mm / 16mm Laminated Toughened Safety Glass (EN 12150 Certified)',
-                  'German Concealed Hydraulic Floor Springs (Up to 350kg Capacity)',
-                  'Acoustic Soundproofing Rating: Up to 42dB Noise Isolation',
-                  'Weather-Sealed EPDM Gaskets & Multi-Point Security Locks'
-                ],
-                deliverables: [
-                  'Oversized Frameless Glass Pivot Entrance Doors',
-                  'Floor-to-Ceiling Acoustic Office Partitions',
-                  'Frameless Balcony Tempered Glass Balustrades',
-                  'Commercial Showroom & Storefront Glass Facades',
-                  'Double-Glazed Soundproof French Windows'
-                ],
-                process: [
-                  '1. Precision Optical Laser Alignment Survey',
-                  '2. Architectural Glass Specification & Thickness Engineering',
-                  '3. CNC Aluminum Profile Milling & Thermal Isolator Assembly',
-                  '4. High-Temperature Glass Tempering & Edge Polishing',
-                  '5. Hydraulic Floor Spring Anchoring',
-                  '6. Turnkey On-Site Glazing & Weatherproofing'
-                ],
-                categoryLink: '/categories/aluminum-glass',
-                categoryLabel: 'View Aluminum & Glass Category Designs'
-              },
-              {
-                id: 'srv-4',
-                title: 'Structural & Commercial Steel Solutions',
-                shortTitle: 'Structural Steel & Sheds',
-                subtitle: 'Heavy Industrial Trusses, Mezzanine Floors, Warehouse Sheds & Fire-Escape Spines',
-                image: 'https://images.unsplash.com/photo-1497366216548-37526070297c?auto=format&fit=crop&w=1200&q=80',
-                desc: 'Mezzanine platforms, fire-escape spiral stairs, automated sliding barrier frames, and industrial sheds.',
-                fullDescription: 'Heavy structural steel engineering designed to meet Pakistan Building Code (PBC) standards. From large-span warehouse portal frames and industrial mezzanine storage decks to commercial exterior spiral escape stairs.',
-                badge: 'I-Beam Portal Frame',
-                specs: [
-                  'Heavy I-Beam, H-Beam & Hollow Structural Section (HSS) Steel',
-                  'Certified Coded Structural Welders (ASME / AWS D1.1 Standard)',
-                  'High-Tensile Grade 8.8 Structural Foundation Anchor Bolts',
-                  'Structural Load Proof Tested up to 1500 kg/m²',
-                  'Fire-Retardant Intumescent Paint Coating Option'
-                ],
-                deliverables: [
-                  'Industrial Warehouse & Factory Portal Frame Sheds',
-                  'Multi-Tier Mezzanine Steel Storage Decks',
-                  'Commercial Exterior Fire-Escape Spiral Staircases',
-                  'Commercial Tensile Parking Canopies & Walkways',
-                  'High-Rise Building Steel Sub-Frames & Trusses'
-                ],
-                process: [
-                  '1. Structural Load & Wind Velocity Calculations',
-                  '2. Coded Steel Fabrication in Industrial Workshop',
-                  '3. Full Ultrasonic Weld Testing & Primer Application',
-                  '4. On-Site Heavy Crane Hoisting & Bolt Tensioning',
-                  '5. Structural Safety Certification & Load Sign-off'
-                ],
-                categoryLink: '/categories/commercial',
-                categoryLabel: 'View Commercial Category Designs'
-              },
-              {
-                id: 'srv-5',
-                title: 'Farm & Agricultural Solutions',
-                shortTitle: 'Farm & Agricultural',
-                subtitle: 'Hot-Dip Galvanized Cattle Barriers, Heavy Equipment Sheds & Estate Perimeter Security',
-                image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?auto=format&fit=crop&w=1200&q=80',
-                desc: 'Hot-dip galvanized cattle barriers, heavy equipment shed trusses, and durable agrarian estate fencing.',
-                fullDescription: 'Robust, heavy-gauge weather-proof steel fabrication built to withstand harsh outdoor agrarian environments, animal livestock pressure, and heavy tractor/harvester machinery.',
-                badge: 'Hot-Dip Galvanized',
-                specs: [
-                  'Hot-Dip Galvanized Steel Coating (ISO 1461 Certified, 85+ Microns)',
-                  'High-Yield Schedule 40 Seamless Round & Square Tubular Pipes',
-                  'Livestock-Safe Smooth Finished Radiused Welds',
-                  'Heavy-Duty Ground Anchors & Locking Slam-Latches',
-                  'Weatherproof Galvanized Corrugated Roofing Profiles'
-                ],
-                deliverables: [
-                  'Estate Main Entrance Farmhouse Grand Gates',
-                  'Livestock Corrals, Cattle Crushes & Feeding Barriers',
-                  'Heavy Tractor & Agricultural Machinery Sheds',
-                  'Perimeter Chain-Link & Tubular Steel Security Fencing',
-                  'Farmhouse Shaded Steel Porches & Pergolas'
-                ],
-                process: [
-                  '1. Agricultural Terrain & Livestock Flow Survey',
-                  '2. Heavy Schedule 40 Pipe Bending & Framing',
-                  '3. Deep-Dip Molten Zinc Hot Galvanization',
-                  '4. On-Site Deep Foundation Excavation & Concreting',
-                  '5. Heavy Hinge & Motor Alignment Setup'
-                ],
-                categoryLink: '/categories/farm',
-                categoryLabel: 'View Farm Category Designs'
-              },
-              {
-                id: 'srv-6',
-                title: 'Custom Design & Turnkey Installation',
-                shortTitle: 'Turnkey 3D CAD & Setup',
-                subtitle: 'Turnkey 3D CAD Modeling, Laser Leveling, Structural Foundation Anchoring & Motor Setup',
-                image: 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=1200&q=80',
-                desc: 'Turnkey 3D CAD modeling, laser leveling, structural foundation anchoring, and automated motor setup.',
-                fullDescription: 'Complete end-to-end bespoke design and engineering consultancy. We take your architectural blueprints or site measurements, generate detailed 3D CAD elevations with virtual try-on previews, and manage complete on-site crane and laser installation with warranty certification.',
-                badge: 'Laser Survey & Erection',
-                specs: [
-                  'Detailed 3D CAD & Structural Elevation Shop Drawings',
-                  '±0.5mm Precision On-Site Digital Laser Leveling',
-                  'Heavy Core Drilling & High-Strength Chemical Epoxy Anchoring',
-                  'Complete German / Italian Automation Setup & Wiring',
-                  'Mughal Steel Official 10-Year Fabrication Warranty Certificate'
-                ],
-                deliverables: [
-                  'Turnkey 3D CAD Visualizer & Blueprint Service',
-                  'Custom House Elevation Gate & Door Fitting',
-                  'Automated Sliding & Swing Roller Motor Setup',
-                  'On-Site Core Drilling & Structural Pillar Anchoring',
-                  '10-Year Warranty & Annual Maintenance Support'
-                ],
-                process: [
-                  '1. Free On-Site Digital Survey in Twin Cities',
-                  '2. 3D Elevation Simulation & Material Quotation',
-                  '3. Dedicated Fabrication in Rawalpindi Industrial Yard',
-                  '4. Quality Inspection & Multi-Stage Powder Coat',
-                  '5. Complete On-Site Crane Installation & Testing',
-                  '6. Delivery of Official Warranty Certificate'
-                ],
-                categoryLink: '/quote',
-                categoryLabel: 'Request Custom Elevation & Quote'
-              }
-            ];
-
-            const activeService = allServicesList[activeServiceTab % allServicesList.length];
-
-            return (
-              <div className="space-y-8">
-
-                {/* 6 Tabs for Quick Selection */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                  {allServicesList.map((srv, idx) => {
-                    const isSelected = activeServiceTab === idx;
-                    return (
-                      <button
-                        key={srv.id}
-                        onClick={() => setActiveServiceTab(idx)}
-                        className={`p-3 rounded-xl border text-left transition-all duration-300 flex flex-col justify-between cursor-pointer card-interactive ${isSelected
-                            ? 'bg-gradient-to-b from-brand-medium to-brand-navy border-brand-gold shadow-[0_0_20px_rgba(204,160,75,0.3)]'
-                            : 'bg-black/40 border-brand-light/40 hover:border-brand-gold/50 opacity-75 hover:opacity-100'
-                          }`}
-                      >
-                        <span className={`text-[9px] font-mono font-bold uppercase tracking-wider px-1.5 py-0.5 rounded self-start ${isSelected ? 'bg-brand-gold text-brand-dark' : 'bg-stone-800 text-stone-300'
-                          }`}>
-                          {srv.badge}
-                        </span>
-                        <span className={`font-heading font-black text-xs uppercase tracking-wider mt-2 line-clamp-1 ${isSelected ? 'text-brand-gold' : 'text-stone-200'
-                          }`}>
-                          {srv.shortTitle}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* FEATURED SERVICE PROMINENT LARGE PICTURE SHOWCASE (Split-Screen Layout) */}
-                <div className="bg-gradient-to-br from-brand-navy/95 to-[#060A12] border border-brand-gold/60 rounded-2xl overflow-hidden shadow-2xl transition-all duration-500 card-interactive">
-                  <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-
-                    {/* LEFT / TOP: LARGE HIGH-RESOLUTION ARCHITECTURAL PHOTOGRAPH */}
-                    <div className="lg:col-span-6 relative aspect-[16/10] lg:aspect-auto lg:h-full min-h-[360px] sm:min-h-[440px] bg-black overflow-hidden group">
-                      <img
-                        src={activeService.image}
-                        alt={activeService.title}
-                        loading="lazy"
-                        decoding="async"
-                        onError={handleImageError}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 filter contrast-[1.04]"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent pointer-events-none" />
-
-                      {/* Top Badges */}
-                      <div className="absolute top-4 left-4 flex flex-wrap items-center gap-2">
-                        <span className="bg-brand-dark/95 text-brand-gold border border-brand-gold/60 text-[10px] font-mono font-bold px-3 py-1 rounded shadow-lg uppercase">
-                          Featured Capability
-                        </span>
-                        <span className="bg-black/80 text-stone-200 border border-white/20 text-[10px] font-mono px-2.5 py-1 rounded shadow">
-                          {activeService.badge}
-                        </span>
-                      </div>
-
-                      {/* Bottom Image Caption */}
-                      <div className="absolute bottom-4 left-4 right-4 text-white space-y-1">
-                        <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-brand-gold bg-black/85 px-3 py-1 rounded border border-brand-gold/40">
-                          <CheckCircle className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>Mughal Steel On-Site Execution Standard</span>
-                        </div>
-                        <p className="text-xs text-stone-200 font-sans drop-shadow-md">
-                          Executed with certified gauges, digital laser leveling, and multi-stage anti-rust treatment.
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* RIGHT: IN-DEPTH ENGINEERING DETAILS, SPECS & WORKFLOW */}
-                    <div className="lg:col-span-6 p-6 sm:p-8 lg:p-10 space-y-6 flex flex-col justify-between">
-                      <div className="space-y-4">
-                        <div className="space-y-1.5">
-                          <span className="text-[11px] font-mono font-bold text-brand-gold uppercase tracking-wider block">
-                            Service 0{activeServiceTab + 1} of 0{allServicesList.length}
-                          </span>
-                          <h3 className="text-xl sm:text-2xl lg:text-3xl font-heading font-black text-stone-100 uppercase tracking-wider">
-                            {activeService.title}
-                          </h3>
-                          <p className="text-xs font-mono text-brand-gold/90 font-medium">
-                            {activeService.subtitle}
-                          </p>
-                        </div>
-
-                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed font-sans">
-                          {activeService.fullDescription}
-                        </p>
-
-                        {/* Specs & Deliverables Grid */}
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-                          <div className="bg-black/50 border border-brand-light/50 p-3.5 rounded-xl space-y-2">
-                            <h4 className="font-heading font-bold text-[11px] uppercase tracking-wider text-brand-gold flex items-center gap-1.5">
-                              <Shield className="w-3.5 h-3.5" />
-                              <span>Material Standards</span>
-                            </h4>
-                            <ul className="space-y-1 text-slate-300 font-sans text-[11px]">
-                              {activeService.specs.slice(0, 3).map((spec, i) => (
-                                <li key={i} className="flex items-start gap-1.5">
-                                  <span className="text-brand-gold font-bold">✓</span>
-                                  <span>{spec}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-
-                          <div className="bg-black/50 border border-brand-light/50 p-3.5 rounded-xl space-y-2">
-                            <h4 className="font-heading font-bold text-[11px] uppercase tracking-wider text-brand-gold flex items-center gap-1.5">
-                              <Layers className="w-3.5 h-3.5" />
-                              <span>Key Deliverables</span>
-                            </h4>
-                            <ul className="space-y-1 text-slate-300 font-sans text-[11px]">
-                              {activeService.deliverables.slice(0, 3).map((item, i) => (
-                                <li key={i} className="flex items-start gap-1.5">
-                                  <span className="text-brand-gold font-bold">•</span>
-                                  <span>{item}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Bottom CTAs */}
-                      <div className="pt-4 border-t border-brand-light/40 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5">
-                          <button
-                            onClick={() => setActiveServiceModal(activeService as any)}
-                            className="btn-outline text-xs py-2.5 px-4 font-bold uppercase tracking-wider cursor-pointer"
-                          >
-                            <span>View Full Specifications</span>
-                          </button>
-
-                          <Link
-                            to={activeService.categoryLink}
-                            className="text-xs font-heading font-bold text-brand-gold hover:underline flex items-center gap-1 uppercase"
-                          >
-                            <span>Browse Catalog</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </Link>
-                        </div>
-
-                        <a
-                          href={getWhatsAppUrl(`*SERVICE INQUIRY*\nService: ${activeService.title}\nSubtitle: ${activeService.subtitle}\n\nHello Mughal Steel Team, I am planning a project and would like to discuss engineering details and receive a quotation.`)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="btn-gold text-xs py-2.5 px-5 font-bold uppercase tracking-wider flex items-center gap-1.5"
-                        >
-                          <MessageCircle className="w-4 h-4 text-brand-dark" />
-                          <span>Get Quote on WhatsApp</span>
-                        </a>
-                      </div>
-                    </div>
-
-                  </div>
-                </div>
-
-                {/* 6-Card Summary Grid with Large Pictures */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 pt-4">
-                  {allServicesList.map((srv, idx) => {
-                    const isSelected = activeServiceTab === idx;
-                    return (
-                      <div
-                        key={srv.id}
-                        onClick={() => {
-                          setActiveServiceTab(idx);
-                          // smooth scroll to top of service showcase
-                          document.getElementById('services')?.scrollIntoView({ behavior: 'smooth' });
-                        }}
-                        className={`group bg-brand-navy border rounded-xl overflow-hidden flex flex-col justify-between transition-all duration-300 shadow-xl cursor-pointer card-interactive ${isSelected ? 'border-brand-gold shadow-glow-gold' : 'border-brand-light/60 hover:border-brand-gold/60'
-                          }`}
-                      >
-                        {/* Service Large Image Thumbnail */}
-                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
-                          <img
-                            src={srv.image}
-                            alt={srv.title}
-                            loading="lazy"
-                            decoding="async"
-                            onError={handleImageError}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                          />
-                          <div className="absolute top-2.5 left-2.5 bg-black/80 text-brand-gold text-[10px] font-mono font-bold px-2 py-0.5 rounded border border-brand-gold/40">
-                            {srv.badge}
-                          </div>
-                          {isSelected && (
-                            <div className="absolute inset-0 border-2 border-brand-gold pointer-events-none" />
-                          )}
-                        </div>
-
-                        <div className="p-5 space-y-3 flex-1 flex flex-col justify-between">
-                          <div className="space-y-1.5">
-                            <h4 className="font-heading font-bold text-sm sm:text-base text-stone-100 group-hover:text-brand-gold transition-colors uppercase leading-snug">
-                              {srv.title}
-                            </h4>
-                            <p className="text-xs text-slate-400 font-sans line-clamp-2">
-                              {srv.desc}
-                            </p>
-                          </div>
-
-                          <div className="pt-2 border-t border-brand-light/40 flex items-center justify-between text-xs font-heading font-bold text-brand-gold uppercase tracking-wider">
-                            <span>{isSelected ? 'Currently Viewing' : 'Inspect Service'}</span>
-                            <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-              </div>
-            );
-          })()}
 
         </div>
       </section>
