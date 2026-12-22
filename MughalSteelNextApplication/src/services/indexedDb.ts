@@ -221,6 +221,29 @@ class IndexedDbService {
   }
 
   /**
+   * Generic: Atomically replace every record in a store with `items`.
+   * Prevents deleted/removed cloud records from resurrecting out of IndexedDB.
+   */
+  async replaceAll<T extends { id?: string }>(storeName: StoreName, items: T[]): Promise<T[]> {
+    try {
+      const db = await this.getDB();
+      return new Promise<T[]>((resolve, reject) => {
+        const transaction = db.transaction([storeName], 'readwrite');
+        const store = transaction.objectStore(storeName);
+        store.clear();
+        (items || []).forEach((item) => {
+          store.put(item);
+        });
+        transaction.oncomplete = () => resolve(items || []);
+        transaction.onerror = () => reject(transaction.error);
+      });
+    } catch (err) {
+      console.warn(`IndexedDB replaceAll error in [${storeName}]:`, err);
+      return items || [];
+    }
+  }
+
+  /**
    * Generic: Delete a record by ID
    */
   async delete(storeName: StoreName, id: string): Promise<boolean> {
@@ -291,7 +314,7 @@ class IndexedDbService {
     return this.put<Product>('products', product);
   }
   async saveProducts(products: Product[]): Promise<Product[]> {
-    return this.putMany<Product>('products', products);
+    return this.replaceAll<Product>('products', products);
   }
   async deleteProduct(id: string): Promise<boolean> {
     return this.delete('products', id);
@@ -309,7 +332,7 @@ class IndexedDbService {
     return this.put<Review>('reviews', review);
   }
   async saveReviews(reviews: Review[]): Promise<Review[]> {
-    return this.putMany<Review>('reviews', reviews);
+    return this.replaceAll<Review>('reviews', reviews);
   }
 
   // Blogs
@@ -320,7 +343,7 @@ class IndexedDbService {
     return this.put<BlogPost>('blogs', blog);
   }
   async saveBlogs(blogs: BlogPost[]): Promise<BlogPost[]> {
-    return this.putMany<BlogPost>('blogs', blogs);
+    return this.replaceAll<BlogPost>('blogs', blogs);
   }
   async deleteBlog(id: string): Promise<boolean> {
     return this.delete('blogs', id);
@@ -334,7 +357,7 @@ class IndexedDbService {
     return this.put<Testimonial>('testimonials', testimonial);
   }
   async saveTestimonials(testimonials: Testimonial[]): Promise<Testimonial[]> {
-    return this.putMany<Testimonial>('testimonials', testimonials);
+    return this.replaceAll<Testimonial>('testimonials', testimonials);
   }
   async deleteTestimonial(id: string): Promise<boolean> {
     return this.delete('testimonials', id);
@@ -365,7 +388,7 @@ class IndexedDbService {
     return this.getAll<Category>('categories');
   }
   async saveCategories(categories: Category[]): Promise<Category[]> {
-    return this.putMany<Category>('categories', categories);
+    return this.replaceAll<Category>('categories', categories);
   }
 
   // Offline Sync Queue

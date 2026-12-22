@@ -17,6 +17,34 @@ const IDB_SNAPSHOT_PREFIX = 'mfg_idb_snapshot_';
 const CONTENT_DB_NAME = 'MughalSteelContentDB';
 const CONTENT_DB_VERSION = 1;
 const CONTENT_STORE = 'collections';
+/**
+ * Keep localStorage lean (<180 KB per key) so large base64-rich sections
+ * (e.g. `services`, `pricing_cms_config`) never trigger QuotaExceededError
+ * and never break Supabase Auth / session tokens stored in localStorage.
+ * Oversized sections live exclusively in IndexedDB (`MughalSteelContentDB`).
+ */
+const MAX_LOCALSTORAGE_CHARS = 180_000;
+
+/** Evict any oversized legacy `mfg_*` localStorage keys so quota stays healthy. */
+export function pruneOversizedLocalStorage(): void {
+  if (!storageAvailable()) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('mfg_')) continue;
+      const val = localStorage.getItem(k);
+      if (val && val.length > MAX_LOCALSTORAGE_CHARS) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      localStorage.removeItem(k);
+    }
+  } catch {
+    /* ignore */
+  }
+}
 
 export interface CollectionMeta {
   /** Last time the collection was changed from the admin panel. */
@@ -119,9 +147,36 @@ export function readLocalCollection<T>(key: string, fallback: T[]): T[] {
 export function writeLocalCollection<T>(key: string, items: T[]): void {
   if (!storageAvailable()) return;
   try {
-    localStorage.setItem(localKey(key), JSON.stringify(items));
+    const serialized = JSON.stringify(items);
+    if (serialized.length > MAX_LOCALSTORAGE_CHARS) {
+      // Too big for localStorage: remove any stale small copy and rely on IndexedDB.
+      localStorage.removeItem(localKey(key));
+      return;
+    }
+    localStorage.setItem(localKey(key), serialized);
   } catch (err) {
+    try {
+      localStorage.removeItem(localKey(key));
+    } catch {}
     console.warn(`Unable to persist local collection [${key}] in localStorage:`, err);
+  }
+}
+
+/** Write a JSON object without marking it as an admin change. */
+export function writeLocalObject<T>(key: string, value: T): void {
+  if (!storageAvailable()) return;
+  try {
+    const serialized = JSON.stringify(value);
+    if (serialized.length > MAX_LOCALSTORAGE_CHARS) {
+      localStorage.removeItem(localKey(key));
+      return;
+    }
+    localStorage.setItem(localKey(key), serialized);
+  } catch (err) {
+    try {
+      localStorage.removeItem(localKey(key));
+    } catch {}
+    console.warn(`Unable to persist local object [${key}] in localStorage:`, err);
   }
 }
 
@@ -151,13 +206,7 @@ export function readLocalObject<T>(key: string, fallback: T): T {
 /** Persist a settings object as an admin change (write + dirty marker + awaitable IndexedDB mirror). */
 export function saveLocalObject<T>(key: string, value: T): Promise<void> {
   const now = Date.now();
-  if (storageAvailable()) {
-    try {
-      localStorage.setItem(localKey(key), JSON.stringify(value));
-    } catch (err) {
-      console.warn(`Unable to persist local object [${key}] in localStorage:`, err);
-    }
-  }
+  writeLocalObject(key, value);
   markLocalChange(key, now);
   return writeContentSnapshot(key, value, now);
 }

@@ -14,7 +14,9 @@ import {
   readLocalCollection,
   saveLocalCollection,
   writeLocalCollection,
+  writeLocalObject,
   writeContentSnapshot,
+  pruneOversizedLocalStorage,
   readLocalObject,
   saveLocalObject,
   hasLocalSnapshot,
@@ -26,6 +28,7 @@ import {
   readContentSnapshots,
   getCollectionMeta
 } from '../services/contentPersistence';
+import { supabase, isSupabaseConfigured } from '../services/supabaseClient';
 import {
   HEAVY_CLOUD_KEYS,
   pullRemoteMeta,
@@ -433,6 +436,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const lastSyncedAtRef = useRef<Record<string, number>>({});
+  const cloudHydratedKeysRef = useRef<Set<string>>(new Set());
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
   const syncRetryRef = useRef(0);
   const isCheckingRef = useRef(false);
@@ -512,57 +516,81 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ]);
 
       // Products -------------------------------------------------
-      // A saved IDB snapshot is authoritative. An empty store is only seeded
-      // when this browser has never stored products before.
-      if (cachedProducts.length > 0) {
-        setProducts(cachedProducts);
-        markIdbSnapshot('products');
-      } else if (hasIdbSnapshot('products') || isLocalDirty('products')) {
-        // The admin intentionally deleted every product.
-        setProducts([]);
-        markIdbSnapshot('products');
+      // Never overwrite data already hydrated from Supabase during this mount.
+      if (!cloudHydratedKeysRef.current.has('products')) {
+        if (cachedProducts.length > 0) {
+          productsRef.current = cachedProducts;
+          setProducts(cachedProducts);
+          markIdbSnapshot('products');
+        } else if (hasIdbSnapshot('products') || isLocalDirty('products')) {
+          productsRef.current = [];
+          setProducts([]);
+          markIdbSnapshot('products');
+        }
       }
-      // else: first visit - keep the in-memory seed until sync decides whether
-      // to adopt backend data or persist the seed fallback.
 
-      // Customer submissions (quotes, orders, messages) are kept in this
-      // browser's localStorage so the admin panel remains fully usable even
-      // when the backend is unreachable. Backend rows are merged later.
-      setQuotes(readLocalCollection<Quote>('quotes', []));
-      setOrders(readLocalCollection<Order>('orders', []));
-      setSavedDesigns(readLocalCollection<CustomDesign>('saved_designs', []));
-      setContactMessages(readLocalCollection<ContactMessage>('contact_messages', []));
+      if (!cloudHydratedKeysRef.current.has('quotes')) {
+        const localQuotes = readLocalCollection<Quote>('quotes', []);
+        quotesRef.current = localQuotes;
+        setQuotes(localQuotes);
+      }
+      if (!cloudHydratedKeysRef.current.has('orders')) {
+        const localOrders = readLocalCollection<Order>('orders', []);
+        ordersRef.current = localOrders;
+        setOrders(localOrders);
+      }
+      if (!cloudHydratedKeysRef.current.has('saved_designs')) {
+        const localDesigns = readLocalCollection<CustomDesign>('saved_designs', []);
+        savedDesignsRef.current = localDesigns;
+        setSavedDesigns(localDesigns);
+      }
+      if (!cloudHydratedKeysRef.current.has('contact_messages')) {
+        const localMsgs = readLocalCollection<ContactMessage>('contact_messages', []);
+        contactMessagesRef.current = localMsgs;
+        setContactMessages(localMsgs);
+      }
 
-      if (cachedReviews.length > 0) setReviews(cachedReviews);
+      if (!cloudHydratedKeysRef.current.has('reviews') && cachedReviews.length > 0) {
+        reviewsRef.current = cachedReviews;
+        setReviews(cachedReviews);
+      }
 
       // Blogs ----------------------------------------------------
-      if (cachedBlogs.length > 0) {
-        setBlogs(cachedBlogs);
-        markIdbSnapshot('blogs');
-      } else if (hasIdbSnapshot('blogs') || isLocalDirty('blogs')) {
-        setBlogs([]);
-        markIdbSnapshot('blogs');
+      if (!cloudHydratedKeysRef.current.has('blogs')) {
+        if (cachedBlogs.length > 0) {
+          blogsRef.current = cachedBlogs;
+          setBlogs(cachedBlogs);
+          markIdbSnapshot('blogs');
+        } else if (hasIdbSnapshot('blogs') || isLocalDirty('blogs')) {
+          blogsRef.current = [];
+          setBlogs([]);
+          markIdbSnapshot('blogs');
+        }
       }
 
       // Testimonials ---------------------------------------------
-      if (cachedTestimonials.length > 0) {
-        setTestimonials(cachedTestimonials);
-        markIdbSnapshot('testimonials');
-      } else if (hasIdbSnapshot('testimonials') || isLocalDirty('testimonials')) {
-        setTestimonials([]);
-        markIdbSnapshot('testimonials');
+      if (!cloudHydratedKeysRef.current.has('testimonials')) {
+        if (cachedTestimonials.length > 0) {
+          testimonialsRef.current = cachedTestimonials;
+          setTestimonials(cachedTestimonials);
+          markIdbSnapshot('testimonials');
+        } else if (hasIdbSnapshot('testimonials') || isLocalDirty('testimonials')) {
+          testimonialsRef.current = [];
+          setTestimonials([]);
+          markIdbSnapshot('testimonials');
+        }
       }
 
       // Settings: a locally saved snapshot always wins over an older IDB copy.
-      if (!hasLocalSnapshot('settings') && cachedSettings) {
-        const merged = withCurrentPhone({ ...DEFAULT_SETTINGS, ...cachedSettings });
-        setSettings(merged);
-        try {
-          localStorage.setItem('mfg_settings', JSON.stringify(merged));
-        } catch {}
-        await dbService.saveSettings(merged);
-      } else if (!hasLocalSnapshot('settings')) {
-        await dbService.saveSettings(DEFAULT_SETTINGS);
+      if (!cloudHydratedKeysRef.current.has('settings')) {
+        if (!hasLocalSnapshot('settings') && cachedSettings) {
+          const merged = withCurrentPhone({ ...DEFAULT_SETTINGS, ...cachedSettings });
+          setSettings(merged);
+          writeLocalObject('settings', merged);
+          await dbService.saveSettings(merged);
+        } else if (!hasLocalSnapshot('settings')) {
+          await dbService.saveSettings(DEFAULT_SETTINGS);
+        }
       }
 
       // Content collections are normally restored synchronously from
@@ -593,43 +621,48 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return !meta || snap.savedAt >= meta.updatedAt;
       };
 
-      if (preferSnapshot('services')) {
+      if (!cloudHydratedKeysRef.current.has('services') && preferSnapshot('services')) {
         const nextServices = snapshots.services.items as ServiceItem[];
         servicesRef.current = nextServices;
         setServices(nextServices);
       }
-      if (preferSnapshot('projects')) {
+      if (!cloudHydratedKeysRef.current.has('projects') && preferSnapshot('projects')) {
         const nextProjects = snapshots.projects.items as ProjectShowcase[];
         projectsRef.current = nextProjects;
         setProjects(nextProjects);
       }
-      if (preferSnapshot('categories')) {
-        setCategories(snapshots.categories.items as CategoryInfo[]);
+      if (!cloudHydratedKeysRef.current.has('categories') && preferSnapshot('categories')) {
+        const nextCats = snapshots.categories.items as CategoryInfo[];
+        categoriesRef.current = nextCats;
+        setCategories(nextCats);
       }
-      if (preferSnapshot('team_members')) {
+      if (!cloudHydratedKeysRef.current.has('team_members') && preferSnapshot('team_members')) {
         const nextTeam = snapshots.team_members.items as TeamMember[];
         teamMembersRef.current = nextTeam;
         setTeamMembers(nextTeam);
       }
-      if (preferSnapshot('project_showcases')) {
+      if (!cloudHydratedKeysRef.current.has('project_showcases') && preferSnapshot('project_showcases')) {
         const nextShowcases = snapshots.project_showcases.items as ProjectShowcaseItem[];
         projectShowcasesRef.current = nextShowcases;
         setProjectShowcases(nextShowcases);
       }
-      if (preferSnapshot('what_is_your_project')) {
+      if (!cloudHydratedKeysRef.current.has('what_is_your_project') && preferSnapshot('what_is_your_project')) {
         const saved = snapshots.what_is_your_project.items as WhatIsYourProjectItem[];
         const normalized = normalizeSavedWipItems(saved);
         whatIsYourProjectRef.current = normalized;
         setWhatIsYourProject(normalized);
       }
-      if (preferObjectSnapshot('pricing_cms_config')) {
+      if (!cloudHydratedKeysRef.current.has('pricing_cms_config') && preferObjectSnapshot('pricing_cms_config')) {
         const savedCfg = snapshots.pricing_cms_config.items as Partial<AdminPricingAndCmsConfig>;
         const sanitizedCfg = sanitizePricingConfig(savedCfg);
         pricingConfigRef.current = sanitizedCfg;
         setPricingConfig(sanitizedCfg);
       }
 
-      if (cachedLogs.length > 0) setActivityLogs(cachedLogs);
+      if (!cloudHydratedKeysRef.current.has('activity_logs') && cachedLogs.length > 0) {
+        activityLogsRef.current = cachedLogs;
+        setActivityLogs(cachedLogs);
+      }
 
       await updateStats();
     } catch (err) {
@@ -642,6 +675,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const applyRemoteKey = useCallback((key: string, data: any, updatedAt?: number) => {
     if (isKeyPushInFlight(key) || hasPendingRetry(key)) return;
     if (updatedAt && (lastSyncedAtRef.current[key] || 0) >= updatedAt) return;
+    cloudHydratedKeysRef.current.add(key);
     if (updatedAt) {
       lastSyncedAtRef.current[key] = updatedAt;
     }
@@ -664,9 +698,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             },
           });
           setSettings(merged);
-          try {
-            localStorage.setItem('mfg_settings', JSON.stringify(merged));
-          } catch {}
+          writeLocalObject('settings', merged);
           markLocalSynced('settings');
           void writeContentSnapshot('settings', merged, updatedAt || Date.now()).catch(() => {});
           void dbService.saveSettings(merged).catch(() => {});
@@ -792,9 +824,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const sanitized = sanitizePricingConfig(data as Partial<AdminPricingAndCmsConfig>);
           pricingConfigRef.current = sanitized;
           setPricingConfig(sanitized);
-          try {
-            localStorage.setItem('mfg_pricing_cms_config', JSON.stringify(sanitized));
-          } catch {}
+          writeLocalObject('pricing_cms_config', sanitized);
           markLocalSynced('pricing_cms_config');
           void writeContentSnapshot('pricing_cms_config', sanitized, updatedAt || Date.now()).catch(() => {});
         }
@@ -976,11 +1006,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     let active = true;
 
-    // 1. Instant local IndexedDB cache load, immediately followed by Supabase cloud sync
-    // so every public visitor and admin tab always converges on the live cloud state.
-    loadFromIndexedDB().finally(() => {
-      if (active) void syncWithSupabase(true);
-    });
+    // 0. Evict oversized legacy keys (>180 KB) from localStorage immediately so
+    // QuotaExceededError never corrupts Supabase Auth or settings across roles.
+    pruneOversizedLocalStorage();
+
+    // 1. Start local cache hydration AND Supabase cloud sync IMMEDIATELY in parallel.
+    // `cloudHydratedKeysRef` guarantees cloud data always wins over IndexedDB cache.
+    void loadFromIndexedDB();
+    void syncWithSupabase(true);
+
+    // 1b. Re-verify cloud state whenever a user logs in (Customer or Admin) or logs out
+    // so Public, Customer, and Admin views ALWAYS show identical live data.
+    const authSub = isSupabaseConfigured
+      ? supabase.auth.onAuthStateChange((event) => {
+          if (active && (event === 'SIGNED_IN' || event === 'SIGNED_OUT')) {
+            void syncWithSupabase(false);
+          }
+        })
+      : null;
 
     // 2. Supabase Realtime subscription (instant push when Realtime is enabled)
     const unsubscribeRealtime = subscribeToRemoteChanges((key, data, updatedAt) => {
@@ -1064,6 +1107,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       active = false;
       clearInterval(pollTimer);
       unsubscribeRealtime();
+      authSub?.data?.subscription?.unsubscribe();
       if (channel) {
         try {
           channel.close();
