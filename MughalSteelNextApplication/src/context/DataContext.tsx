@@ -672,18 +672,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Apply one section received from Supabase (or BroadcastChannel) into React
   // state + silent local cache. NEVER triggers a remote push back to Supabase.
-  const applyRemoteKey = useCallback((key: string, data: any, updatedAt?: number) => {
+  const applyRemoteKey = useCallback((key: string, data: any, serverUpdatedAt?: number, force = false) => {
     if (isKeyPushInFlight(key) || hasPendingRetry(key)) return;
-    if (updatedAt && (lastSyncedAtRef.current[key] || 0) >= updatedAt) return;
+    if (!force && serverUpdatedAt && (lastSyncedAtRef.current[key] || 0) >= serverUpdatedAt) return;
     cloudHydratedKeysRef.current.add(key);
-    if (updatedAt) {
-      lastSyncedAtRef.current[key] = updatedAt;
+    if (serverUpdatedAt) {
+      lastSyncedAtRef.current[key] = serverUpdatedAt;
     }
 
     const writeSilentCollection = <T,>(k: string, items: T[]) => {
       writeLocalCollection(k, items);
       markLocalSynced(k);
-      void writeContentSnapshot(k, items, updatedAt || Date.now()).catch(() => {});
+      void writeContentSnapshot(k, items, serverUpdatedAt || Date.now()).catch(() => {});
     };
 
     switch (key) {
@@ -700,7 +700,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setSettings(merged);
           writeLocalObject('settings', merged);
           markLocalSynced('settings');
-          void writeContentSnapshot('settings', merged, updatedAt || Date.now()).catch(() => {});
+          void writeContentSnapshot('settings', merged, serverUpdatedAt || Date.now()).catch(() => {});
           void dbService.saveSettings(merged).catch(() => {});
         }
         break;
@@ -826,7 +826,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPricingConfig(sanitized);
           writeLocalObject('pricing_cms_config', sanitized);
           markLocalSynced('pricing_cms_config');
-          void writeContentSnapshot('pricing_cms_config', sanitized, updatedAt || Date.now()).catch(() => {});
+          void writeContentSnapshot('pricing_cms_config', sanitized, serverUpdatedAt || Date.now()).catch(() => {});
         }
         break;
       }
@@ -881,11 +881,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Explicitly push an admin or customer mutation to Supabase and notify sibling tabs.
   const commitRemoteKey = useCallback(async (key: string, payload: any): Promise<boolean> => {
+    // Notify sibling tabs immediately WITHOUT passing client Date.now() as a
+    // server timestamp so client clock skew can never block future Supabase updates.
     try {
       broadcastChannelRef.current?.postMessage({
         key,
         data: payload,
-        updatedAt: Date.now(),
       });
     } catch {}
 
@@ -943,7 +944,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const fastSnapshot = await pullRemoteKeys(fastKeys);
         if (fastSnapshot) {
           for (const [k, entry] of Object.entries(fastSnapshot)) {
-            applyRemoteKey(k, entry.data, entry.updatedAt || meta[k]);
+            applyRemoteKey(k, entry.data, entry.updatedAt || meta[k], forceAll);
           }
         }
       }
@@ -954,7 +955,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           heavyKeys.map(async (k) => {
             const entry = await pullRemoteKey(k);
             if (entry) {
-              applyRemoteKey(k, entry.data, entry.updatedAt || meta[k]);
+              applyRemoteKey(k, entry.data, entry.updatedAt || meta[k], forceAll);
             }
           })
         );
@@ -1039,7 +1040,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         channel.onmessage = (event: MessageEvent) => {
           const msg = event.data;
           if (msg && typeof msg.key === 'string') {
-            applyRemoteKey(msg.key, msg.data, msg.updatedAt);
+            applyRemoteKey(msg.key, msg.data, undefined, true);
           }
         };
       } catch {}
