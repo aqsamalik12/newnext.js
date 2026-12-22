@@ -130,4 +130,19 @@ SELECT key, updated_at, pg_column_size(data) AS size_bytes
 FROM public.app_state
 ORDER BY key;
 
+-- 6. Enable Supabase Realtime on app_state (idempotent) ---------------------
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_publication_tables
+        WHERE pubname = 'supabase_realtime'
+          AND schemaname = 'public'
+          AND tablename = 'app_state'
+    ) THEN
+        ALTER PUBLICATION supabase_realtime ADD TABLE public.app_state;
+    END IF;
+END
+$$;
+
 -- Done. Next step: create the admin user under Authentication -> Users.

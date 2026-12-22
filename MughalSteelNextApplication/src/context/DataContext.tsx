@@ -9,12 +9,12 @@ import type {
 import { MATERIAL_SPEC_TIERS } from '../utils/bilingualCatalog';
 import { STUDIO_COATINGS, STUDIO_GAUGES, STUDIO_MATERIALS } from '../utils/studio3DEngine';
 import { SEED_PRODUCTS, SEED_TESTIMONIALS, SEED_BLOGS, SEED_SERVICES, SEED_PROJECTS, SEED_TEAM_MEMBERS, SEED_PROJECT_SHOWCASES, SEED_WHAT_IS_YOUR_PROJECT, PROJECT_CATEGORIES_DATA, type CategoryInfo } from '../data/seedData';
-import { apiRequest } from '../utils/api';
 import { dbService, type DbStats } from '../services/indexedDb';
 import {
   readLocalCollection,
   saveLocalCollection,
   writeLocalCollection,
+  writeContentSnapshot,
   readLocalObject,
   saveLocalObject,
   hasLocalSnapshot,
@@ -23,100 +23,43 @@ import {
   markLocalChange,
   markLocalSynced,
   isLocalDirty,
-  canAdoptFromBackend,
   readContentSnapshots,
   getCollectionMeta
 } from '../services/contentPersistence';
 import {
-  pullRemoteState,
+  HEAVY_CLOUD_KEYS,
+  pullRemoteMeta,
+  pullRemoteKeys,
   pullRemoteKey,
   pushRemoteState,
-  scheduleRemotePush,
-  getLocalCloudTimestamp,
-  markCloudLocalChange,
+  isKeyPushInFlight,
+  hasPendingRetry,
+  flushPendingRetries,
   flushRemotePushes,
+  subscribeToRemoteChanges,
 } from '../services/remoteStore';
 
-const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const isGuid = (value: string | undefined | null): boolean =>
-  !!value && GUID_PATTERN.test(value);
-const extractRemoteId = (res: any): string | undefined => {
-  const candidate = res?.id || res?.data?.id || res?.value?.id || res?.post?.id || res?.product?.id;
-  return typeof candidate === 'string' && isGuid(candidate) ? candidate : undefined;
-};
+const LIVE_SYNC_CHANNEL = 'mfg_live_sync';
 
 /**
  * Merge locally stored customer records with backend records.
- * Local copies win (they include the latest status changes made in admin), and
- * records that only exist on either side are preserved.
+ * Records that exist on either side are preserved; `primary` wins on id conflict.
  */
 const mergeCustomerRecords = <T extends { id: string; createdAt?: string }>(
-  local: T[],
-  remote: T[]
+  primary: T[],
+  secondary: T[]
 ): T[] => {
   const map = new Map<string, T>();
-  for (const record of remote) {
+  for (const record of secondary) {
     if (record && record.id) map.set(record.id, record);
   }
-  for (const record of local) {
+  for (const record of primary) {
     if (record && record.id) map.set(record.id, record);
   }
   return Array.from(map.values()).sort((a, b) =>
     String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
   );
 };
-
-/**
- * Push one admin-managed section to Supabase whenever its value changes.
- * `seedKeys` tells the first sync which keys must be uploaded from this browser
- * (new keys, local-only data, or edits newer than the cloud copy).
- */
-function useCloudSection(
-  key: string,
-  value: unknown,
-  ready: boolean,
-  seedKeys: React.MutableRefObject<Set<string>>
-) {
-  const initialised = useRef(false);
-  const initialValueRef = useRef<unknown>(value);
-  useEffect(() => {
-    if (!ready) {
-      // Record edits made before the initial pull finishes so the merge step
-      // can prefer this browser's newer copy instead of overwriting it.
-      let changedBeforeReady = false;
-      try {
-        changedBeforeReady = JSON.stringify(value) !== JSON.stringify(initialValueRef.current);
-      } catch {
-        changedBeforeReady = true;
-      }
-      if (changedBeforeReady) markCloudLocalChange(key);
-      return;
-    }
-    if (!initialised.current) {
-      initialised.current = true;
-      if (seedKeys.current.has(key)) {
-        scheduleRemotePush(key, value, 120);
-        return;
-      }
-      // The user may have edited this section while the initial Supabase
-      // pull was still in flight. In that case the value differs from the
-      // locally cached snapshot we started with, so push it now instead of
-      // silently keeping the edit only in this browser.
-      let changedBeforeReady = false;
-      try {
-        changedBeforeReady = JSON.stringify(value) !== JSON.stringify(initialValueRef.current);
-      } catch {
-        changedBeforeReady = true;
-      }
-      initialValueRef.current = value;
-      if (changedBeforeReady) {
-        scheduleRemotePush(key, value, 120);
-      }
-      return;
-    }
-    scheduleRemotePush(key, value);
-  }, [key, ready, seedKeys, value]);
-}
 
 interface DataContextType {
   products: Product[];
@@ -435,6 +378,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(() => readLocalCollection('team_members', SEED_TEAM_MEMBERS));
   const [projectShowcases, setProjectShowcases] = useState<ProjectShowcaseItem[]>(() => readLocalCollection('project_showcases', SEED_PROJECT_SHOWCASES));
 
+  const productsRef = useRef<Product[]>(products);
+  productsRef.current = products;
+  const quotesRef = useRef<Quote[]>(quotes);
+  quotesRef.current = quotes;
+  const ordersRef = useRef<Order[]>(orders);
+  ordersRef.current = orders;
+  const savedDesignsRef = useRef<CustomDesign[]>(savedDesigns);
+  savedDesignsRef.current = savedDesigns;
+  const studio3DDesignsRef = useRef<Studio3DDesign[]>(studio3DDesigns);
+  studio3DDesignsRef.current = studio3DDesigns;
+  const reviewsRef = useRef<Review[]>(reviews);
+  reviewsRef.current = reviews;
+  const discountsRef = useRef<Discount[]>(discounts);
+  discountsRef.current = discounts;
+  const blogsRef = useRef<BlogPost[]>(blogs);
+  blogsRef.current = blogs;
+  const categoriesRef = useRef<CategoryInfo[]>(categories);
+  categoriesRef.current = categories;
   const servicesRef = useRef<ServiceItem[]>(services);
   servicesRef.current = services;
   const projectsRef = useRef<ProjectShowcase[]>(projects);
@@ -460,14 +421,21 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [contactMessages, setContactMessages] = useState<ContactMessage[]>(() =>
     readLocalCollection<ContactMessage>('contact_messages', [])
   );
+  const contactMessagesRef = useRef<ContactMessage[]>(contactMessages);
+  contactMessagesRef.current = contactMessages;
 
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const activityLogsRef = useRef<ActivityLog[]>(activityLogs);
+  activityLogsRef.current = activityLogs;
   const [dbStats, setDbStats] = useState<DbStats | null>(null);
-  const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
+  const [isOnline, setIsOnline] = useState<boolean>(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
-  const [cloudReady, setCloudReady] = useState<boolean>(false);
-  const seedKeysRef = useRef<Set<string>>(new Set());
+  const lastSyncedAtRef = useRef<Record<string, number>>({});
+  const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
   const syncRetryRef = useRef(0);
+  const isCheckingRef = useRef(false);
 
   // Persist customer submissions locally so admin actions and new inquiries
   // survive a refresh even when the remote API is offline.
@@ -487,29 +455,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     writeLocalCollection('saved_designs', savedDesigns);
   }, [savedDesigns]);
 
-  // Supabase is the single remote backend. Each section is pushed separately
-  // and debounced, so editing one field never re-uploads the whole catalogue.
-  useCloudSection('settings', settings, cloudReady, seedKeysRef);
-  useCloudSection('products', products, cloudReady, seedKeysRef);
-  useCloudSection('quotes', quotes, cloudReady, seedKeysRef);
-  useCloudSection('orders', orders, cloudReady, seedKeysRef);
-  useCloudSection('saved_designs', savedDesigns, cloudReady, seedKeysRef);
-  useCloudSection('studio_3d_designs', studio3DDesigns, cloudReady, seedKeysRef);
-  useCloudSection('pricing_cms_config', pricingConfig, cloudReady, seedKeysRef);
-  useCloudSection('reviews', reviews, cloudReady, seedKeysRef);
-  useCloudSection('discounts', discounts, cloudReady, seedKeysRef);
-  useCloudSection('blogs', blogs, cloudReady, seedKeysRef);
-  useCloudSection('testimonials', testimonials, cloudReady, seedKeysRef);
-  useCloudSection('services', services, cloudReady, seedKeysRef);
-  useCloudSection('projects', projects, cloudReady, seedKeysRef);
-  useCloudSection('categories', categories, cloudReady, seedKeysRef);
-  useCloudSection('team_members', teamMembers, cloudReady, seedKeysRef);
-  useCloudSection('project_showcases', projectShowcases, cloudReady, seedKeysRef);
-  useCloudSection('what_is_your_project', whatIsYourProject, cloudReady, seedKeysRef);
-  useCloudSection('contact_messages', contactMessages, cloudReady, seedKeysRef);
-  useCloudSection('activity_logs', activityLogs, cloudReady, seedKeysRef);
-
-  // Flush pending Supabase writes before closing the tab.
+  // Flush any pending offline admin retries before closing the tab.
   useEffect(() => {
     const handleBeforeUnload = () => flushRemotePushes();
     window.addEventListener('beforeunload', handleBeforeUnload);
@@ -691,523 +637,455 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  // 2. Fetch fresh data from Backend API & sync into IndexedDB
-  const syncWithBackend = useCallback(async () => {
-    setIsSyncing(true);
-    try {
-      const [
-        settingsRes,
-        productsRes,
-        reviewsRes,
-        categoriesRes,
-        blogsRes,
-        testimonialsRes,
-        portfolioRes
-      ] = await Promise.allSettled([
-        apiRequest('/api/settings'),
-        apiRequest('/api/product'),
-        apiRequest('/api/review'),
-        apiRequest('/api/category'),
-        apiRequest('/api/blog'),
-        apiRequest('/api/testimonials'),
-        apiRequest('/api/portfolio')
-      ]);
+  // Apply one section received from Supabase (or BroadcastChannel) into React
+  // state + silent local cache. NEVER triggers a remote push back to Supabase.
+  const applyRemoteKey = useCallback((key: string, data: any, updatedAt?: number) => {
+    if (isKeyPushInFlight(key) || hasPendingRetry(key)) return;
+    if (updatedAt && (lastSyncedAtRef.current[key] || 0) >= updatedAt) return;
+    if (updatedAt) {
+      lastSyncedAtRef.current[key] = updatedAt;
+    }
 
-      // 1. Live Settings - only used when this browser has no saved settings yet.
-      if (canAdoptFromBackend('settings') && settingsRes.status === 'fulfilled' && settingsRes.value) {
-        const s = settingsRes.value;
-        const liveSettings = s.data || s;
-        if (liveSettings && (liveSettings.companyName || liveSettings.phone || liveSettings.streetAddress)) {
-          const socialLinks = {
-            ...DEFAULT_SETTINGS.socialLinks,
-            facebook: liveSettings.facebook || liveSettings.socialLinks?.facebook || DEFAULT_SETTINGS.socialLinks?.facebook,
-            instagram: liveSettings.instagram || liveSettings.socialLinks?.instagram || DEFAULT_SETTINGS.socialLinks?.instagram,
-            linkedin: liveSettings.linkedin || liveSettings.socialLinks?.linkedin || DEFAULT_SETTINGS.socialLinks?.linkedin,
-            pinterest: liveSettings.pinterest || liveSettings.socialLinks?.pinterest || DEFAULT_SETTINGS.socialLinks?.pinterest,
-            twitter: liveSettings.twitter || liveSettings.socialLinks?.twitter || DEFAULT_SETTINGS.socialLinks?.twitter,
-            youtube: liveSettings.youtubeUrl || liveSettings.socialLinks?.youtube || DEFAULT_SETTINGS.socialLinks?.youtube,
-            tiktok: liveSettings.socialLinks?.tiktok || DEFAULT_SETTINGS.socialLinks?.tiktok
-          };
+    const writeSilentCollection = <T,>(k: string, items: T[]) => {
+      writeLocalCollection(k, items);
+      markLocalSynced(k);
+      void writeContentSnapshot(k, items, updatedAt || Date.now()).catch(() => {});
+    };
 
-          const mergedSettings: WebsiteSettings = withCurrentPhone({
+    switch (key) {
+      case 'settings': {
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          const merged: WebsiteSettings = withCurrentPhone({
             ...DEFAULT_SETTINGS,
-            ...liveSettings,
-            streetAddress: liveSettings.streetAddress || DEFAULT_SETTINGS.streetAddress,
-            city: liveSettings.city || DEFAULT_SETTINGS.city,
-            state: liveSettings.state || DEFAULT_SETTINGS.state,
-            zipCode: liveSettings.zipCode || DEFAULT_SETTINGS.zipCode,
-            googleMapsUrl: liveSettings.googleMapsUrl || DEFAULT_SETTINGS.googleMapsUrl,
-            whatsappNumber: liveSettings.whatsappNumber || DEFAULT_SETTINGS.whatsappNumber,
-            socialLinks
+            ...data,
+            socialLinks: {
+              ...DEFAULT_SETTINGS.socialLinks,
+              ...(data.socialLinks || {}),
+            },
           });
-          setSettings(mergedSettings);
+          setSettings(merged);
           try {
-            localStorage.setItem('mfg_settings', JSON.stringify(mergedSettings));
+            localStorage.setItem('mfg_settings', JSON.stringify(merged));
           } catch {}
-          dbService.saveSettings(mergedSettings).catch(() => {});
+          markLocalSynced('settings');
+          void writeContentSnapshot('settings', merged, updatedAt || Date.now()).catch(() => {});
+          void dbService.saveSettings(merged).catch(() => {});
         }
-      } else if (settingsRes.status === 'rejected' && !hasLocalSnapshot('settings')) {
-        // First visit while the API is unavailable: keep the defaults stable.
-        try {
-          localStorage.setItem('mfg_settings', JSON.stringify(DEFAULT_SETTINGS));
-        } catch {}
-        dbService.saveSettings(DEFAULT_SETTINGS).catch(() => {});
+        break;
       }
-
-      // 2. Live Products - never overwrite an existing local catalog.
-      if (!hasIdbSnapshot('products') && !isLocalDirty('products')) {
-        const raw = productsRes.status === 'fulfilled' ? productsRes.value : null;
-        const prods = raw ? (Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : null)) : null;
-        const cached = await dbService.getProducts();
-        if (cached.length === 0) {
-          const nextProducts = prods && prods.length > 0 ? prods : SEED_PRODUCTS;
-          setProducts(nextProducts);
-          await dbService.saveProducts(nextProducts);
+      case 'products': {
+        if (Array.isArray(data)) {
+          const list = data as Product[];
+          productsRef.current = list;
+          setProducts(list);
+          void dbService.saveProducts(list).catch(() => {});
           markIdbSnapshot('products');
+          markLocalSynced('products');
         }
+        break;
       }
-
-      // 3. Live Reviews (public submissions - merge only when local is empty)
-      if (reviewsRes.status === 'fulfilled' && reviewsRes.value) {
-        const raw = reviewsRes.value;
-        const revs = Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : null);
-        if (revs && revs.length > 0) {
-          setReviews(revs);
-          dbService.saveReviews(revs).catch(() => {});
+      case 'reviews': {
+        if (Array.isArray(data)) {
+          const list = data as Review[];
+          reviewsRef.current = list;
+          setReviews(list);
+          void dbService.saveReviews(list).catch(() => {});
         }
+        break;
       }
-
-      // 4. Live Categories - only on the first visit for this browser.
-      if (categoriesRes.status === 'fulfilled' && categoriesRes.value && canAdoptFromBackend('categories')) {
-        const raw = categoriesRes.value;
-        const cats = Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : null);
-        if (cats && cats.length > 0) {
-          setCategories(cats);
-          writeLocalCollection('categories', cats);
-          markLocalSynced('categories');
-        }
-      }
-
-      // 5. Live Blogs - never overwrite locally saved posts.
-      if (!hasIdbSnapshot('blogs') && !isLocalDirty('blogs')) {
-        const raw = blogsRes.status === 'fulfilled' ? blogsRes.value : null;
-        const blogsList = raw ? (Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : null)) : null;
-        const cachedBlogs = await dbService.getBlogs();
-        if (cachedBlogs.length === 0) {
-          const mappedBlogs: BlogPost[] = blogsList && blogsList.length > 0
-            ? blogsList.map((b: any) => ({
-                id: b.id || `blog-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                title: b.title || '',
-                slug: b.slug || (b.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-                excerpt: b.summary || b.excerpt || '',
-                content: b.content || '',
-                coverImage: b.imageUrl || b.image || b.coverImage || '',
-                image: b.imageUrl || b.image || b.coverImage || '',
-                author: b.author || 'Mughal Steel',
-                category: b.category || 'Steel Fabrication',
-                date: (b.date || '').split('T')[0] || new Date().toISOString().split('T')[0],
-                publishedAt: b.date,
-                tags: Array.isArray(b.tags) ? b.tags : (typeof b.tags === 'string' && b.tags ? b.tags.split(',').map((t: string) => t.trim()) : [])
-              }))
-            : SEED_BLOGS;
-          setBlogs(mappedBlogs);
-          await dbService.saveBlogs(mappedBlogs);
+      case 'blogs': {
+        if (Array.isArray(data)) {
+          const list = data as BlogPost[];
+          blogsRef.current = list;
+          setBlogs(list);
+          void dbService.saveBlogs(list).catch(() => {});
           markIdbSnapshot('blogs');
+          markLocalSynced('blogs');
         }
+        break;
       }
-
-      // 6. Live Testimonials - never overwrite locally saved testimonials.
-      if (!hasIdbSnapshot('testimonials') && !isLocalDirty('testimonials')) {
-        const raw = testimonialsRes.status === 'fulfilled' ? testimonialsRes.value : null;
-        const testsList = raw ? (Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : null)) : null;
-        const cachedTests = await dbService.getTestimonials();
-        if (cachedTests.length === 0) {
-          const mappedTests: Testimonial[] = testsList && testsList.length > 0
-            ? testsList.map((t: any) => ({
-                id: t.id || `test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                name: t.name || '',
-                location: t.city || t.location || 'Pakistan',
-                projectType: t.projectType || '',
-                rating: Number(t.rating) || 5,
-                text: t.comment || t.text || '',
-                featured: t.featured !== false,
-                published: t.active !== false && t.published !== false
-              }))
-            : SEED_TESTIMONIALS;
-          setTestimonials(mappedTests);
-          await dbService.saveTestimonials(mappedTests);
+      case 'testimonials': {
+        if (Array.isArray(data)) {
+          const list = data as Testimonial[];
+          testimonialsRef.current = list;
+          setTestimonials(list);
+          void dbService.saveTestimonials(list).catch(() => {});
           markIdbSnapshot('testimonials');
+          markLocalSynced('testimonials');
         }
+        break;
       }
-
-      // 7. Live Portfolio Projects - only on the first visit for this browser.
-      if (portfolioRes.status === 'fulfilled' && portfolioRes.value && canAdoptFromBackend('projects')) {
-        const raw = portfolioRes.value;
-        const portList = Array.isArray(raw) ? raw : (Array.isArray(raw?.data) ? raw.data : null);
-        if (portList && portList.length > 0) {
-          const mapped = portList.map((p: any) => {
-            let parsedSpecs = p.specs;
-            if (p.specsJson && typeof p.specsJson === 'string') {
-              try { parsedSpecs = JSON.parse(p.specsJson); } catch {}
-            }
-            let parsedGallery = p.galleryImages;
-            if (p.imagesList && typeof p.imagesList === 'string') {
-              try { parsedGallery = JSON.parse(p.imagesList); } catch {
-                parsedGallery = p.imagesList.split(',').map((s: string) => s.trim()).filter(Boolean);
-              }
-            }
-            let parsedDeliverables = p.deliverables;
-            if (p.deliverablesJson && typeof p.deliverablesJson === 'string') {
-              try { parsedDeliverables = JSON.parse(p.deliverablesJson); } catch {}
-            }
-
-            return {
-              id: p.id,
-              title: p.title,
-              slug: p.slug || p.id,
-              category: p.category || 'Main Gates',
-              shortDescription: p.shortDescription || '',
-              image: p.coverImage || p.image || p.mainImageUrl || 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80',
-              coverImage: p.coverImage || p.image || p.mainImageUrl,
-              mainImageUrl: p.mainImageUrl || p.coverImage || p.image,
-              galleryImages: parsedGallery || [p.coverImage || p.image || p.mainImageUrl],
-              description: p.description,
-              location: p.location || 'Islamabad, Pakistan',
-              projectType: p.projectType || 'Residential Project',
-              clientType: p.clientType || 'Private Residence',
-              duration: p.duration || '',
-              materials: p.materials || '',
-              services: p.services || '',
-              completedDate: p.completedDate || '2026',
-              featured: Boolean(p.featured),
-              displayOrder: Number(p.displayOrder || 0),
-              status: p.status || 'Published',
-              specs: parsedSpecs,
-              deliverables: parsedDeliverables
-            };
-          });
-          setProjects(mapped);
-          writeLocalCollection('projects', mapped);
-          markLocalSynced('projects');
+      case 'services': {
+        if (Array.isArray(data)) {
+          const list = data as ServiceItem[];
+          servicesRef.current = list;
+          setServices(list);
+          writeSilentCollection('services', list);
         }
+        break;
       }
-
-      setIsOnline(true);
-      await updateStats();
-    } catch (err) {
-      console.warn('Backend API sync notice:', err);
-    } finally {
-      setIsSyncing(false);
+      case 'projects': {
+        if (Array.isArray(data)) {
+          const list = data as ProjectShowcase[];
+          projectsRef.current = list;
+          setProjects(list);
+          writeSilentCollection('projects', list);
+        }
+        break;
+      }
+      case 'categories': {
+        if (Array.isArray(data)) {
+          const list = data as CategoryInfo[];
+          categoriesRef.current = list;
+          setCategories(list);
+          writeSilentCollection('categories', list);
+        }
+        break;
+      }
+      case 'team_members': {
+        if (Array.isArray(data)) {
+          const list = data as TeamMember[];
+          teamMembersRef.current = list;
+          setTeamMembers(list);
+          writeSilentCollection('team_members', list);
+        }
+        break;
+      }
+      case 'project_showcases': {
+        if (Array.isArray(data)) {
+          const list = data as ProjectShowcaseItem[];
+          projectShowcasesRef.current = list;
+          setProjectShowcases(list);
+          writeSilentCollection('project_showcases', list);
+        }
+        break;
+      }
+      case 'what_is_your_project': {
+        if (Array.isArray(data)) {
+          const normalized = normalizeSavedWipItems(data as WhatIsYourProjectItem[]);
+          whatIsYourProjectRef.current = normalized;
+          setWhatIsYourProject(normalized);
+          writeSilentCollection('what_is_your_project', normalized);
+        }
+        break;
+      }
+      case 'discounts': {
+        if (Array.isArray(data)) {
+          const list = data as Discount[];
+          discountsRef.current = list;
+          setDiscounts(list);
+          writeSilentCollection('discounts', list);
+        }
+        break;
+      }
+      case 'studio_3d_designs': {
+        if (Array.isArray(data)) {
+          const list = data as Studio3DDesign[];
+          studio3DDesignsRef.current = list;
+          setStudio3DDesigns(list);
+          writeSilentCollection('studio_3d_designs', list);
+        }
+        break;
+      }
+      case 'pricing_cms_config': {
+        if (data && typeof data === 'object' && !Array.isArray(data)) {
+          const sanitized = sanitizePricingConfig(data as Partial<AdminPricingAndCmsConfig>);
+          pricingConfigRef.current = sanitized;
+          setPricingConfig(sanitized);
+          try {
+            localStorage.setItem('mfg_pricing_cms_config', JSON.stringify(sanitized));
+          } catch {}
+          markLocalSynced('pricing_cms_config');
+          void writeContentSnapshot('pricing_cms_config', sanitized, updatedAt || Date.now()).catch(() => {});
+        }
+        break;
+      }
+      case 'activity_logs': {
+        if (Array.isArray(data)) {
+          const list = data as ActivityLog[];
+          activityLogsRef.current = list;
+          setActivityLogs(list);
+        }
+        break;
+      }
+      case 'quotes': {
+        if (Array.isArray(data)) {
+          const list = data as Quote[];
+          quotesRef.current = list;
+          setQuotes(list);
+          writeLocalCollection('quotes', list);
+        }
+        break;
+      }
+      case 'orders': {
+        if (Array.isArray(data)) {
+          const list = data as Order[];
+          ordersRef.current = list;
+          setOrders(list);
+          writeLocalCollection('orders', list);
+        }
+        break;
+      }
+      case 'saved_designs': {
+        if (Array.isArray(data)) {
+          const list = data as CustomDesign[];
+          savedDesignsRef.current = list;
+          setSavedDesigns(list);
+          writeLocalCollection('saved_designs', list);
+        }
+        break;
+      }
+      case 'contact_messages': {
+        if (Array.isArray(data)) {
+          const list = data as ContactMessage[];
+          contactMessagesRef.current = list;
+          setContactMessages(list);
+          writeLocalCollection('contact_messages', list);
+        }
+        break;
+      }
+      default:
+        break;
     }
   }, []);
 
-  // Supabase Cloud Sync (single backend).
-  // Local browser state is instant and offline-safe; on load we merge the cloud
-  // copy using per-section timestamps. Newer local edits stay local and are
-  // uploaded, everything else adopts the cloud value.
-  const syncWithSupabase = useCallback(async () => {
+  // Explicitly push an admin or customer mutation to Supabase and notify sibling tabs.
+  const commitRemoteKey = useCallback(async (key: string, payload: any): Promise<boolean> => {
+    try {
+      broadcastChannelRef.current?.postMessage({
+        key,
+        data: payload,
+        updatedAt: Date.now(),
+      });
+    } catch {}
+
+    const res = await pushRemoteState(key, payload);
+    if (res.ok) {
+      if (res.updatedAt) {
+        lastSyncedAtRef.current[key] = res.updatedAt;
+      }
+      setIsOnline(true);
+      return true;
+    }
+    return false;
+  }, []);
+
+  // Supabase Cloud Sync (single source of truth).
+  // Uses lightweight metadata (~1 KB) first, then staged parallel pulls so
+  // fast storefront keys render in <300ms while heavy keys load right behind.
+  const syncWithSupabase = useCallback(async (forceAll = false) => {
+    if (isCheckingRef.current) return;
+    isCheckingRef.current = true;
     setIsSyncing(true);
     try {
-      const remote = await pullRemoteState();
+      // Flush any offline admin edits that previously failed to upload
+      const retried = await flushPendingRetries();
+      for (const item of retried) {
+        lastSyncedAtRef.current[item.key] = item.updatedAt;
+      }
 
-      if (!remote) {
+      const meta = await pullRemoteMeta();
+      if (!meta) {
         setIsOnline(false);
-        setCloudReady(true);
         if (syncRetryRef.current < 3) {
           syncRetryRef.current += 1;
-          setTimeout(() => void syncWithSupabase(), 8000 * syncRetryRef.current);
+          setTimeout(() => void syncWithSupabase(forceAll), 5000 * syncRetryRef.current);
         }
         return;
       }
 
       syncRetryRef.current = 0;
       setIsOnline(true);
-      const seed = new Set<string>();
 
-      const adopt = (key: string): any | undefined => {
-        const entry = remote[key];
-        if (!entry) {
-          seed.add(key);
-          return undefined;
+      const keysToFetch = Object.keys(meta).filter((key) => {
+        if (isKeyPushInFlight(key) || hasPendingRetry(key)) return false;
+        if (forceAll) return true;
+        return (meta[key] || 0) > (lastSyncedAtRef.current[key] || 0);
+      });
+
+      if (keysToFetch.length === 0) return;
+
+      const fastKeys = keysToFetch.filter((k) => !HEAVY_CLOUD_KEYS.has(k));
+      const heavyKeys = keysToFetch.filter((k) => HEAVY_CLOUD_KEYS.has(k));
+
+      // Stage 1: Fetch all lightweight keys in one fast query (<300ms)
+      if (fastKeys.length > 0) {
+        const fastSnapshot = await pullRemoteKeys(fastKeys);
+        if (fastSnapshot) {
+          for (const [k, entry] of Object.entries(fastSnapshot)) {
+            applyRemoteKey(k, entry.data, entry.updatedAt || meta[k]);
+          }
         }
-        if (getLocalCloudTimestamp(key) > (entry.updatedAt || 0)) {
-          // This browser has an edit newer than the cloud copy.
-          seed.add(key);
-          return undefined;
-        }
-        return entry.data;
-      };
-
-      // ---- Settings / branding / theme / homepage copy --------------------
-      const settingsData = adopt('settings');
-      if (settingsData && typeof settingsData === 'object') {
-        const merged: WebsiteSettings = withCurrentPhone({
-          ...DEFAULT_SETTINGS,
-          ...settingsData,
-          socialLinks: {
-            ...DEFAULT_SETTINGS.socialLinks,
-            ...(settingsData.socialLinks || {}),
-          },
-        });
-        setSettings(merged);
-        try {
-          localStorage.setItem('mfg_settings', JSON.stringify(merged));
-        } catch {}
-        void dbService.saveSettings(merged).catch(() => {});
       }
 
-      // ---- Product catalogue (IndexedDB mirror) ---------------------------
-      const productsData = adopt('products');
-      if (Array.isArray(productsData)) {
-        setProducts(productsData as Product[]);
-        void dbService.saveProducts(productsData as Product[]).catch(() => {});
-        markIdbSnapshot('products');
+      // Stage 2: Fetch heavy keys in parallel so one large key never blocks another
+      if (heavyKeys.length > 0) {
+        await Promise.all(
+          heavyKeys.map(async (k) => {
+            const entry = await pullRemoteKey(k);
+            if (entry) {
+              applyRemoteKey(k, entry.data, entry.updatedAt || meta[k]);
+            }
+          })
+        );
       }
 
-      // ---- Reviews, blog and testimonials (IndexedDB mirrors) -------------
-      const reviewsData = adopt('reviews');
-      if (Array.isArray(reviewsData)) {
-        setReviews(reviewsData as Review[]);
-        void dbService.saveReviews(reviewsData as Review[]).catch(() => {});
-      }
-
-      const blogsData = adopt('blogs');
-      if (Array.isArray(blogsData)) {
-        setBlogs(blogsData as BlogPost[]);
-        void dbService.saveBlogs(blogsData as BlogPost[]).catch(() => {});
-        markIdbSnapshot('blogs');
-      }
-
-      const testimonialsData = adopt('testimonials');
-      if (Array.isArray(testimonialsData)) {
-        testimonialsRef.current = testimonialsData as Testimonial[];
-        setTestimonials(testimonialsData as Testimonial[]);
-        void dbService.saveTestimonials(testimonialsData as Testimonial[]).catch(() => {});
-        markIdbSnapshot('testimonials');
-      }
-
-      // ---- Admin-managed content collections ------------------------------
-      const adoptCollection = <T,>(key: string, apply: (items: T[]) => void) => {
-        const value = adopt(key);
-        if (Array.isArray(value)) {
-          apply(value as T[]);
-          void saveLocalCollection(key, value).catch(() => {});
-          markLocalSynced(key);
-        }
-      };
-
-      adoptCollection<ServiceItem>('services', (items) => {
-        servicesRef.current = items;
-        setServices(items);
-      });
-      adoptCollection<ProjectShowcase>('projects', (items) => {
-        projectsRef.current = items;
-        setProjects(items);
-      });
-      adoptCollection<CategoryInfo>('categories', setCategories);
-      adoptCollection<TeamMember>('team_members', (items) => {
-        teamMembersRef.current = items;
-        setTeamMembers(items);
-      });
-      adoptCollection<ProjectShowcaseItem>('project_showcases', (items) => {
-        projectShowcasesRef.current = items;
-        setProjectShowcases(items);
-      });
-      adoptCollection<WhatIsYourProjectItem>('what_is_your_project', (items) => {
-        const normalized = normalizeSavedWipItems(items);
-        whatIsYourProjectRef.current = normalized;
-        setWhatIsYourProject(normalized);
-      });
-      adoptCollection<Discount>('discounts', setDiscounts);
-      adoptCollection<Studio3DDesign>('studio_3d_designs', setStudio3DDesigns);
-
-      const pricingData = adopt('pricing_cms_config');
-      if (pricingData && typeof pricingData === 'object') {
-        const sanitized = sanitizePricingConfig(pricingData as Partial<AdminPricingAndCmsConfig>);
-        pricingConfigRef.current = sanitized;
-        setPricingConfig(sanitized);
-        await saveLocalObject('pricing_cms_config', sanitized);
-      }
-
-      const activityData = adopt('activity_logs');
-      if (Array.isArray(activityData)) {
-        setActivityLogs(activityData as ActivityLog[]);
-      }
-
-      // ---- Customer submissions: merge cloud + local, keep local status -----
-      const mergeCustomer = <T extends { id: string; createdAt?: string }>(
-        key: string,
-        apply: React.Dispatch<React.SetStateAction<T[]>>
-      ) => {
-        const entry = remote[key];
-        if (!entry || !Array.isArray(entry.data)) {
-          seed.add(key);
-          return;
-        }
-        apply((previous) => mergeCustomerRecords(previous, entry.data as T[]));
-        // Always upload the merged list so submissions created while offline
-        // reach Supabase as soon as the connection returns.
-        seed.add(key);
-      };
-
-      mergeCustomer<Quote>('quotes', setQuotes);
-      mergeCustomer<Order>('orders', setOrders);
-      mergeCustomer<CustomDesign>('saved_designs', setSavedDesigns);
-      mergeCustomer<ContactMessage>('contact_messages', setContactMessages);
-
-      seedKeysRef.current = seed;
-      setCloudReady(true);
       await updateStats();
     } catch (err) {
       console.warn('Supabase sync notice:', err);
       setIsOnline(false);
-      setCloudReady(true);
     } finally {
+      isCheckingRef.current = false;
       setIsSyncing(false);
     }
-  }, []);
+  }, [applyRemoteKey]);
 
   const fetchQuotes = useCallback(async () => {
     try {
       const remote = await pullRemoteKey('quotes');
       if (remote && Array.isArray(remote.data)) {
-        setQuotes((prev) => mergeCustomerRecords(prev, remote.data as Quote[]));
+        applyRemoteKey('quotes', remote.data, remote.updatedAt);
       }
     } catch (err) {
       console.warn('Failed to refresh quotes from Supabase:', err);
     }
-  }, []);
+  }, [applyRemoteKey]);
 
   const fetchOrders = useCallback(async () => {
     try {
       const remote = await pullRemoteKey('orders');
       if (remote && Array.isArray(remote.data)) {
-        setOrders((prev) => mergeCustomerRecords(prev, remote.data as Order[]));
+        applyRemoteKey('orders', remote.data, remote.updatedAt);
       }
     } catch (err) {
       console.warn('Failed to refresh orders from Supabase:', err);
     }
-  }, []);
+  }, [applyRemoteKey]);
 
   const fetchContactMessages = useCallback(async () => {
     try {
       const remote = await pullRemoteKey('contact_messages');
       if (remote && Array.isArray(remote.data)) {
-        setContactMessages((prev) => mergeCustomerRecords(prev, remote.data as ContactMessage[]));
+        applyRemoteKey('contact_messages', remote.data, remote.updatedAt);
       }
     } catch (err) {
       console.warn('Failed to refresh contact messages from Supabase:', err);
     }
-  }, []);
-
+  }, [applyRemoteKey]);
 
   useEffect(() => {
-    // Local browser storage is authoritative for admin-managed content. There
-    // are deliberately no "auto repair" rules here: they used to overwrite
-    // valid admin-saved values (addresses/phones) on every reload.
+    let active = true;
 
-    // 1. Instant local IndexedDB load
-    loadFromIndexedDB().then(() => {
-      // 2. Pull the cloud snapshot from Supabase
-      syncWithSupabase();
+    // 1. Instant local IndexedDB cache load, immediately followed by Supabase cloud sync
+    // so every public visitor and admin tab always converges on the live cloud state.
+    loadFromIndexedDB().finally(() => {
+      if (active) void syncWithSupabase(true);
     });
+
+    // 2. Supabase Realtime subscription (instant push when Realtime is enabled)
+    const unsubscribeRealtime = subscribeToRemoteChanges((key, data, updatedAt) => {
+      if (active) applyRemoteKey(key, data, updatedAt);
+    });
+
+    // 3. Same-browser BroadcastChannel for instant (<5ms) Admin -> Public tab sync
+    let channel: BroadcastChannel | null = null;
+    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+      try {
+        channel = new BroadcastChannel(LIVE_SYNC_CHANNEL);
+        broadcastChannelRef.current = channel;
+        channel.onmessage = (event: MessageEvent) => {
+          const msg = event.data;
+          if (msg && typeof msg.key === 'string') {
+            applyRemoteKey(msg.key, msg.data, msg.updatedAt);
+          }
+        };
+      } catch {}
+    }
+
+    // 4. Lightweight 5-second metadata poll (~1 KB) while tab is visible so
+    // live admin changes appear in EVERY public browser/device even without
+    // manual refresh or Supabase Realtime replication.
+    const pollTimer = setInterval(() => {
+      if (active && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void syncWithSupabase(false);
+      }
+    }, 5000);
 
     const handleOnline = () => {
       setIsOnline(true);
-      syncWithSupabase();
+      void syncWithSupabase(false);
     };
     const handleOffline = () => setIsOnline(false);
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') syncWithSupabase();
+      if (document.visibilityState === 'visible') void syncWithSupabase(false);
+    };
+    const handleFocus = () => {
+      void syncWithSupabase(false);
     };
 
-    // Cross-tab and instant live settings / items / categories update synchronization
     const handleStorageChange = (e: StorageEvent) => {
-      if (e.key === 'mfg_settings' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          setSettings(prev => ({ ...prev, ...parsed }));
-        } catch {}
-      } else if (e.key === 'mfg_what_is_your_project' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) {
-            const normalized = normalizeSavedWipItems(parsed);
-            whatIsYourProjectRef.current = normalized;
-            setWhatIsYourProject(normalized);
-          }
-        } catch {}
-      } else if (e.key === 'mfg_services' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) {
-            servicesRef.current = parsed;
-            setServices(parsed);
-          }
-        } catch {}
-      } else if (e.key === 'mfg_project_showcases' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) {
-            projectShowcasesRef.current = parsed;
-            setProjectShowcases(parsed);
-          }
-        } catch {}
-      } else if (e.key === 'mfg_projects' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) {
-            projectsRef.current = parsed;
-            setProjects(parsed);
-          }
-        } catch {}
-      } else if (e.key === 'mfg_team_members' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (Array.isArray(parsed)) {
-            teamMembersRef.current = parsed;
-            setTeamMembers(parsed);
-          }
-        } catch {}
-      } else if (e.key === 'mfg_pricing_cms_config' && e.newValue) {
-        try {
-          const parsed = JSON.parse(e.newValue);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            const sanitized = sanitizePricingConfig(parsed as Partial<AdminPricingAndCmsConfig>);
-            pricingConfigRef.current = sanitized;
-            setPricingConfig(sanitized);
-          }
-        } catch {}
-      }
+      if (!e.key || !e.newValue) return;
+      try {
+        if (e.key === 'mfg_settings') {
+          applyRemoteKey('settings', JSON.parse(e.newValue));
+        } else if (e.key === 'mfg_what_is_your_project') {
+          applyRemoteKey('what_is_your_project', JSON.parse(e.newValue));
+        } else if (e.key === 'mfg_services') {
+          applyRemoteKey('services', JSON.parse(e.newValue));
+        } else if (e.key === 'mfg_project_showcases') {
+          applyRemoteKey('project_showcases', JSON.parse(e.newValue));
+        } else if (e.key === 'mfg_projects') {
+          applyRemoteKey('projects', JSON.parse(e.newValue));
+        } else if (e.key === 'mfg_categories') {
+          applyRemoteKey('categories', JSON.parse(e.newValue));
+        } else if (e.key === 'mfg_team_members') {
+          applyRemoteKey('team_members', JSON.parse(e.newValue));
+        } else if (e.key === 'mfg_pricing_cms_config') {
+          applyRemoteKey('pricing_cms_config', JSON.parse(e.newValue));
+        }
+      } catch {}
     };
 
     const handleCustomSettingsUpdate = (e: Event) => {
       const customEvent = e as CustomEvent;
       if (customEvent.detail) {
-        setSettings(prev => ({ ...prev, ...customEvent.detail }));
+        setSettings((prev) => ({ ...prev, ...customEvent.detail }));
       }
     };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('focus', handleFocus);
     window.addEventListener('storage', handleStorageChange);
     window.addEventListener('mfg_settings_updated', handleCustomSettingsUpdate);
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
+      active = false;
+      clearInterval(pollTimer);
+      unsubscribeRealtime();
+      if (channel) {
+        try {
+          channel.close();
+        } catch {}
+        if (broadcastChannelRef.current === channel) {
+          broadcastChannelRef.current = null;
+        }
+      }
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('focus', handleFocus);
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener('mfg_settings_updated', handleCustomSettingsUpdate);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [syncWithSupabase]);
+  }, [applyRemoteKey, syncWithSupabase]);
 
   const updateSettings = async (s: WebsiteSettings) => {
     const merged: WebsiteSettings = withCurrentPhone({ ...DEFAULT_SETTINGS, ...s });
     setSettings(merged);
     try {
-      saveLocalObject('settings', merged);
+      await saveLocalObject('settings', merged);
       window.dispatchEvent(new CustomEvent('mfg_settings_updated', { detail: merged }));
     } catch (e) {
       console.warn('localStorage settings save notice:', e);
@@ -1217,23 +1095,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Supabase is the only remote store. Push the complete settings object so
     // every branding/theme/content field survives refresh and device changes.
-    markCloudLocalChange('settings');
-    const saved = await pushRemoteState('settings', merged);
-    if (saved) setIsOnline(true);
+    await commitRemoteKey('settings', merged);
   };
 
   const addDiscount = async (d: Omit<Discount, 'id'>): Promise<Discount> => {
     const newDisc: Discount = { ...d, id: `disc-${Date.now()}` };
-    setDiscounts(prev => [...prev, newDisc]);
+    const updated = [...discountsRef.current, newDisc];
+    discountsRef.current = updated;
+    setDiscounts(updated);
+    await Promise.all([
+      saveLocalCollection('discounts', updated),
+      commitRemoteKey('discounts', updated),
+    ]);
     return newDisc;
   };
 
   const updateDiscount = async (discount: Discount) => {
-    setDiscounts(prev => prev.map(d => d.id === discount.id ? discount : d));
+    const updated = discountsRef.current.map((d) => (d.id === discount.id ? discount : d));
+    discountsRef.current = updated;
+    setDiscounts(updated);
+    await Promise.all([
+      saveLocalCollection('discounts', updated),
+      commitRemoteKey('discounts', updated),
+    ]);
   };
 
   const deleteDiscount = async (id: string) => {
-    setDiscounts(prev => prev.filter(d => d.id !== id));
+    const updated = discountsRef.current.filter((d) => d.id !== id);
+    discountsRef.current = updated;
+    setDiscounts(updated);
+    await Promise.all([
+      saveLocalCollection('discounts', updated),
+      commitRemoteKey('discounts', updated),
+    ]);
   };
 
   const addBlogPost = async (post: Omit<BlogPost, 'id' | 'date'>): Promise<BlogPost> => {
@@ -1242,81 +1136,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       id: `blog-${Date.now()}`,
       date: new Date().toISOString().split('T')[0]
     };
-    setBlogs(prev => [newPost, ...prev]);
+    const updated = [newPost, ...blogsRef.current];
+    blogsRef.current = updated;
+    setBlogs(updated);
     await dbService.saveBlog(newPost);
     markIdbSnapshot('blogs');
     markLocalChange('blogs');
+    await commitRemoteKey('blogs', updated);
     await updateStats();
-    try {
-      const res = await apiRequest('/api/admin/blog', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: post.title,
-          slug: post.slug || (post.title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
-          summary: post.excerpt || '',
-          content: post.content || post.excerpt || '',
-          author: post.author || 'Mughal Steel',
-          imageUrl: post.coverImage || post.image || post.featuredImage || '',
-          category: post.category || 'Steel Fabrication',
-          tags: Array.isArray(post.tags) ? post.tags.join(',') : '',
-          status: 'Published'
-        })
-      });
-      const remoteId = extractRemoteId(res);
-      if (remoteId) {
-        newPost.remoteId = remoteId;
-        setBlogs(prev => prev.map(item => item.id === newPost.id ? { ...item, remoteId } : item));
-        await dbService.saveBlog(newPost);
-      }
-    } catch (_) {
-      await dbService.enqueueSync('/api/admin/blog', 'POST', post);
-    }
     return newPost;
   };
 
   const updateBlogPost = async (post: BlogPost) => {
-    setBlogs(prev => prev.map(b => b.id === post.id ? post : b));
+    const updated = blogsRef.current.map((b) => (b.id === post.id ? post : b));
+    blogsRef.current = updated;
+    setBlogs(updated);
     await dbService.saveBlog(post);
     markIdbSnapshot('blogs');
     markLocalChange('blogs');
-    const targetId = post.remoteId || post.id;
-    if (!isGuid(targetId)) return;
-    try {
-      await apiRequest(`/api/admin/blog/${targetId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          title: post.title,
-          slug: post.slug,
-          summary: post.excerpt || '',
-          content: post.content || '',
-          author: post.author || 'Mughal Steel',
-          imageUrl: post.coverImage || post.image || post.featuredImage || '',
-          category: post.category || 'Steel Fabrication',
-          tags: Array.isArray(post.tags) ? post.tags.join(',') : '',
-          status: 'Published'
-        })
-      });
-    } catch (_) {
-      await dbService.enqueueSync(`/api/admin/blog/${targetId}`, 'PUT', post);
-    }
+    await commitRemoteKey('blogs', updated);
   };
 
   const deleteBlogPost = async (id: string) => {
-    const existing = blogs.find(b => b.id === id);
-    const targetId = existing?.remoteId || id;
-    setBlogs(prev => prev.filter(b => b.id !== id));
+    const updated = blogsRef.current.filter((b) => b.id !== id);
+    blogsRef.current = updated;
+    setBlogs(updated);
     await dbService.deleteBlog(id);
     markIdbSnapshot('blogs');
     markLocalChange('blogs');
+    await commitRemoteKey('blogs', updated);
     await updateStats();
-    if (!isGuid(targetId)) return;
-    try {
-      await apiRequest(`/api/admin/blog/${targetId}`, {
-        method: 'DELETE'
-      });
-    } catch (_) {
-      await dbService.enqueueSync(`/api/admin/blog/${targetId}`, 'DELETE');
-    }
   };
 
   const addTestimonial = async (test: Omit<Testimonial, 'id'>): Promise<Testimonial> => {
@@ -1324,84 +1173,33 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = [newTest, ...testimonialsRef.current];
     testimonialsRef.current = updated;
     setTestimonials(updated);
-    markCloudLocalChange('testimonials');
     await dbService.saveTestimonial(newTest);
     markIdbSnapshot('testimonials');
     markLocalChange('testimonials');
-    void pushRemoteState('testimonials', updated).catch(() => {});
+    await commitRemoteKey('testimonials', updated);
     await updateStats();
-    try {
-      const res = await apiRequest('/api/admin/testimonials', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: test.name,
-          city: test.location || '',
-          rating: test.rating,
-          comment: test.text || '',
-          active: test.published !== false
-        })
-      });
-      const remoteId = extractRemoteId(res);
-      if (remoteId) {
-        newTest.remoteId = remoteId;
-        const withRemote = testimonialsRef.current.map(item => item.id === newTest.id ? { ...item, remoteId } : item);
-        testimonialsRef.current = withRemote;
-        setTestimonials(withRemote);
-        await dbService.saveTestimonial(newTest);
-      }
-    } catch (_) {
-      await dbService.enqueueSync('/api/admin/testimonials', 'POST', test);
-    }
     return newTest;
   };
 
   const updateTestimonial = async (test: Testimonial) => {
-    const updated = testimonialsRef.current.map(t => t.id === test.id ? test : t);
+    const updated = testimonialsRef.current.map((t) => (t.id === test.id ? test : t));
     testimonialsRef.current = updated;
     setTestimonials(updated);
-    markCloudLocalChange('testimonials');
     await dbService.saveTestimonial(test);
     markIdbSnapshot('testimonials');
     markLocalChange('testimonials');
-    void pushRemoteState('testimonials', updated).catch(() => {});
-    const targetId = test.remoteId || test.id;
-    if (!isGuid(targetId)) return;
-    try {
-      await apiRequest(`/api/admin/testimonials/${targetId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          name: test.name,
-          city: test.location || '',
-          rating: test.rating,
-          comment: test.text || '',
-          active: test.published !== false
-        })
-      });
-    } catch (_) {
-      await dbService.enqueueSync(`/api/admin/testimonials/${targetId}`, 'PUT', test);
-    }
+    await commitRemoteKey('testimonials', updated);
   };
 
   const deleteTestimonial = async (id: string) => {
-    const existing = testimonialsRef.current.find(t => t.id === id);
-    const targetId = existing?.remoteId || id;
-    const updated = testimonialsRef.current.filter(t => t.id !== id);
+    const updated = testimonialsRef.current.filter((t) => t.id !== id);
     testimonialsRef.current = updated;
     setTestimonials(updated);
-    markCloudLocalChange('testimonials');
     await dbService.deleteTestimonial(id);
     markIdbSnapshot('testimonials');
     markLocalChange('testimonials');
-    void pushRemoteState('testimonials', updated).catch(() => {});
+    await commitRemoteKey('testimonials', updated);
     await updateStats();
-    if (!isGuid(targetId)) return;
-    try {
-      await apiRequest(`/api/admin/testimonials/${targetId}`, {
-        method: 'DELETE'
-      });
-    } catch (_) {
-      await dbService.enqueueSync(`/api/admin/testimonials/${targetId}`, 'DELETE');
-    }
   };
 
   const addContactMessage = async (msg: Omit<ContactMessage, 'id' | 'createdAt' | 'status'>): Promise<ContactMessage> => {
@@ -1411,21 +1209,29 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       createdAt: new Date().toISOString(),
       status: 'unread'
     };
-    setContactMessages(prev => [newMsg, ...prev]);
-    markCloudLocalChange('contact_messages');
-    void pushRemoteState('contact_messages', [newMsg, ...contactMessages]);
+    const optimistic = [newMsg, ...contactMessagesRef.current];
+    contactMessagesRef.current = optimistic;
+    setContactMessages(optimistic);
+    const remote = await pullRemoteKey('contact_messages');
+    const merged = mergeCustomerRecords([newMsg], Array.isArray(remote?.data) ? (remote!.data as ContactMessage[]) : contactMessagesRef.current);
+    contactMessagesRef.current = merged;
+    setContactMessages(merged);
+    await commitRemoteKey('contact_messages', merged);
     return newMsg;
   };
 
   const updateContactMessageStatus = async (id: string, status: ContactMessage['status']) => {
-    setContactMessages(prev => prev.map(m => m.id === id ? { ...m, status } : m));
+    const updated = contactMessagesRef.current.map((m) => (m.id === id ? { ...m, status } : m));
+    contactMessagesRef.current = updated;
+    setContactMessages(updated);
+    await commitRemoteKey('contact_messages', updated);
   };
 
   const deleteContactMessage = async (id: string) => {
-    const updated = contactMessages.filter(m => m.id !== id);
+    const updated = contactMessagesRef.current.filter((m) => m.id !== id);
+    contactMessagesRef.current = updated;
     setContactMessages(updated);
-    markCloudLocalChange('contact_messages');
-    void pushRemoteState('contact_messages', updated);
+    await commitRemoteKey('contact_messages', updated);
   };
 
   const addActivityLog = async (action: string, details?: string) => {
@@ -1436,8 +1242,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       timestamp: new Date().toISOString(),
       user: 'Admin'
     };
-    setActivityLogs(prev => [newLog, ...prev]);
+    const updated = [newLog, ...activityLogsRef.current].slice(0, 100);
+    activityLogsRef.current = updated;
+    setActivityLogs(updated);
     await dbService.saveActivityLog(newLog);
+    void commitRemoteKey('activity_logs', updated);
     await updateStats();
   };
 
@@ -1458,80 +1267,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       rating: 5,
       reviews: []
     };
-    setProducts(prev => [newProd, ...prev]);
+    const updated = [newProd, ...productsRef.current];
+    productsRef.current = updated;
+    setProducts(updated);
     await dbService.saveProduct(newProd);
     markIdbSnapshot('products');
     markLocalChange('products');
+    await commitRemoteKey('products', updated);
     await updateStats();
-
-    try {
-      // Local id stays stable. Adopting the server id here used to cause a
-      // duplicate row in IndexedDB (old local id + new server id).
-      const res = await apiRequest('/api/product', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: p.name,
-          productCode: p.productCode,
-          slug: p.slug,
-          category: p.category,
-          item: p.item,
-          description: p.description,
-          price: p.price,
-          pricePerSqFt: p.pricePerSqFt,
-          frontImage: newProd.frontImage,
-          backImage: newProd.backImage || '',
-          sideImage: newProd.sideImage || '',
-          detailImage: newProd.detailImage || '',
-          installationImage: newProd.installationImage || '',
-          materials: p.materials || [],
-          finishes: p.finishes || []
-        })
-      });
-      const remoteId = extractRemoteId(res);
-      if (remoteId) {
-        newProd.remoteId = remoteId;
-        setProducts(prev => prev.map(item => item.id === newProd.id ? { ...item, remoteId } : item));
-        await dbService.saveProduct(newProd);
-      }
-    } catch (_) {
-      await dbService.enqueueSync('/api/product', 'POST', p);
-    }
     return newProd;
   };
 
   const updateProduct = async (product: Product) => {
-    setProducts(prev => prev.map(p => p.id === product.id ? product : p));
+    const updated = productsRef.current.map((p) => (p.id === product.id ? product : p));
+    productsRef.current = updated;
+    setProducts(updated);
     await dbService.saveProduct(product);
     markIdbSnapshot('products');
     markLocalChange('products');
-    const targetId = product.remoteId || product.id;
-    if (!isGuid(targetId)) return;
-    try {
-      await apiRequest(`/api/product/${targetId}`, {
-        method: 'PUT',
-        body: JSON.stringify(product)
-      });
-    } catch (_) {
-      await dbService.enqueueSync(`/api/product/${targetId}`, 'PUT', product);
-    }
+    await commitRemoteKey('products', updated);
   };
 
   const deleteProduct = async (id: string) => {
-    const existing = products.find(p => p.id === id);
-    const targetId = existing?.remoteId || id;
-    setProducts(prev => prev.filter(p => p.id !== id));
+    const updated = productsRef.current.filter((p) => p.id !== id);
+    productsRef.current = updated;
+    setProducts(updated);
     await dbService.deleteProduct(id);
     markIdbSnapshot('products');
     markLocalChange('products');
+    await commitRemoteKey('products', updated);
     await updateStats();
-    if (!isGuid(targetId)) return;
-    try {
-      await apiRequest(`/api/product/${targetId}`, {
-        method: 'DELETE'
-      });
-    } catch (_) {
-      await dbService.enqueueSync(`/api/product/${targetId}`, 'DELETE');
-    }
   };
 
   const addQuote = async (quote: Omit<Quote, 'id' | 'createdAt' | 'status'>): Promise<Quote> => {
@@ -1541,14 +1306,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       createdAt: new Date().toISOString(),
       status: 'pending'
     };
-    setQuotes(prev => [newQuote, ...prev]);
-    markCloudLocalChange('quotes');
-    void pushRemoteState('quotes', [newQuote, ...quotes]);
+    const optimistic = [newQuote, ...quotesRef.current];
+    quotesRef.current = optimistic;
+    setQuotes(optimistic);
+    const remote = await pullRemoteKey('quotes');
+    const merged = mergeCustomerRecords([newQuote], Array.isArray(remote?.data) ? (remote!.data as Quote[]) : quotesRef.current);
+    quotesRef.current = merged;
+    setQuotes(merged);
+    await commitRemoteKey('quotes', merged);
     return newQuote;
   };
 
   const updateQuoteStatus = async (id: string, status: Quote['status'], estimatedPrice?: number) => {
-    setQuotes(prev => prev.map(q => q.id === id ? { ...q, status, estimatedPrice: estimatedPrice || q.estimatedPrice } : q));
+    const updated = quotesRef.current.map((q) =>
+      q.id === id ? { ...q, status, estimatedPrice: estimatedPrice || q.estimatedPrice } : q
+    );
+    quotesRef.current = updated;
+    setQuotes(updated);
+    await commitRemoteKey('quotes', updated);
   };
 
   const addOrder = async (order: Omit<Order, 'id' | 'createdAt'>): Promise<Order> => {
@@ -1558,14 +1333,24 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       orderNumber: order.orderNumber || `MSF-${Math.floor(100000 + Math.random() * 900000)}`,
       createdAt: new Date().toISOString()
     };
-    setOrders(prev => [newOrder, ...prev]);
-    markCloudLocalChange('orders');
-    void pushRemoteState('orders', [newOrder, ...orders]);
+    const optimistic = [newOrder, ...ordersRef.current];
+    ordersRef.current = optimistic;
+    setOrders(optimistic);
+    const remote = await pullRemoteKey('orders');
+    const merged = mergeCustomerRecords([newOrder], Array.isArray(remote?.data) ? (remote!.data as Order[]) : ordersRef.current);
+    ordersRef.current = merged;
+    setOrders(merged);
+    await commitRemoteKey('orders', merged);
     return newOrder;
   };
 
   const updateOrderStatus = async (id: string, status: Order['orderStatus']) => {
-    setOrders(prev => prev.map(o => o.id === id ? { ...o, orderStatus: status, status: status || o.status } : o));
+    const updated = ordersRef.current.map((o) =>
+      o.id === id ? { ...o, orderStatus: status, status: status || o.status } : o
+    );
+    ordersRef.current = updated;
+    setOrders(updated);
+    await commitRemoteKey('orders', updated);
   };
 
   const addCustomDesign = async (design: Omit<CustomDesign, 'id' | 'createdAt'>): Promise<CustomDesign> => {
@@ -1574,14 +1359,22 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       id: `design-${Date.now()}`,
       createdAt: new Date().toISOString()
     };
-    setSavedDesigns(prev => [newDesign, ...prev]);
-    markCloudLocalChange('saved_designs');
-    void pushRemoteState('saved_designs', [newDesign, ...savedDesigns]);
+    const optimistic = [newDesign, ...savedDesignsRef.current];
+    savedDesignsRef.current = optimistic;
+    setSavedDesigns(optimistic);
+    const remote = await pullRemoteKey('saved_designs');
+    const merged = mergeCustomerRecords([newDesign], Array.isArray(remote?.data) ? (remote!.data as CustomDesign[]) : savedDesignsRef.current);
+    savedDesignsRef.current = merged;
+    setSavedDesigns(merged);
+    await commitRemoteKey('saved_designs', merged);
     return newDesign;
   };
 
   const deleteCustomDesign = async (id: string) => {
-    setSavedDesigns(prev => prev.filter(d => d.id !== id));
+    const updated = savedDesignsRef.current.filter((d) => d.id !== id);
+    savedDesignsRef.current = updated;
+    setSavedDesigns(updated);
+    await commitRemoteKey('saved_designs', updated);
   };
 
   const addStudio3DDesign = async (design: Omit<Studio3DDesign, 'id' | 'designCode' | 'createdAt' | 'updatedAt'> & { id?: string; designCode?: string }): Promise<Studio3DDesign> => {
@@ -1589,53 +1382,57 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const id = design.id || 's3d-' + Date.now();
     const designCode = design.designCode || 'MSF-3D-' + String(Date.now()).slice(-6);
     const record: Studio3DDesign = { ...design, id, designCode, createdAt: now, updatedAt: now };
-    setStudio3DDesigns(prev => {
-      const existsIdx = prev.findIndex(d => d.id === id);
-      const updated = existsIdx >= 0 ? prev.map((d, i) => (i === existsIdx ? { ...record, createdAt: d.createdAt } : d)) : [record, ...prev];
-      saveLocalCollection('studio_3d_designs', updated);
-      markCloudLocalChange('studio_3d_designs');
-      void pushRemoteState('studio_3d_designs', updated);
-      return updated;
-    });
+    const existsIdx = studio3DDesignsRef.current.findIndex((d) => d.id === id);
+    const updated = existsIdx >= 0
+      ? studio3DDesignsRef.current.map((d, i) => (i === existsIdx ? { ...record, createdAt: d.createdAt } : d))
+      : [record, ...studio3DDesignsRef.current];
+    studio3DDesignsRef.current = updated;
+    setStudio3DDesigns(updated);
+    await Promise.all([
+      saveLocalCollection('studio_3d_designs', updated),
+      commitRemoteKey('studio_3d_designs', updated),
+    ]);
     return record;
   };
 
   const updateStudio3DDesign = async (design: Studio3DDesign): Promise<void> => {
     const updatedRecord: Studio3DDesign = { ...design, updatedAt: new Date().toISOString() };
-    setStudio3DDesigns(prev => {
-      const updated = prev.map(d => (d.id === design.id ? updatedRecord : d));
-      saveLocalCollection('studio_3d_designs', updated);
-      markCloudLocalChange('studio_3d_designs');
-      void pushRemoteState('studio_3d_designs', updated);
-      return updated;
-    });
+    const updated = studio3DDesignsRef.current.map((d) => (d.id === design.id ? updatedRecord : d));
+    studio3DDesignsRef.current = updated;
+    setStudio3DDesigns(updated);
+    await Promise.all([
+      saveLocalCollection('studio_3d_designs', updated),
+      commitRemoteKey('studio_3d_designs', updated),
+    ]);
   };
 
   const deleteStudio3DDesign = async (id: string): Promise<void> => {
-    setStudio3DDesigns(prev => {
-      const updated = prev.filter(d => d.id !== id);
-      saveLocalCollection('studio_3d_designs', updated);
-      markCloudLocalChange('studio_3d_designs');
-      void pushRemoteState('studio_3d_designs', updated);
-      return updated;
-    });
+    const updated = studio3DDesignsRef.current.filter((d) => d.id !== id);
+    studio3DDesignsRef.current = updated;
+    setStudio3DDesigns(updated);
+    await Promise.all([
+      saveLocalCollection('studio_3d_designs', updated),
+      commitRemoteKey('studio_3d_designs', updated),
+    ]);
   };
 
   const updatePricingConfig = async (config: AdminPricingAndCmsConfig): Promise<void> => {
     const clean = sanitizePricingConfig(config);
     pricingConfigRef.current = clean;
     setPricingConfig(clean);
-    markCloudLocalChange('pricing_cms_config');
-    await saveLocalObject('pricing_cms_config', clean);
-    void pushRemoteState('pricing_cms_config', clean);
+    await Promise.all([
+      saveLocalObject('pricing_cms_config', clean),
+      commitRemoteKey('pricing_cms_config', clean),
+    ]);
   };
 
   const resetPricingConfig = async (): Promise<void> => {
     pricingConfigRef.current = DEFAULT_PRICING_CONFIG;
     setPricingConfig(DEFAULT_PRICING_CONFIG);
-    markCloudLocalChange('pricing_cms_config');
-    await saveLocalObject('pricing_cms_config', DEFAULT_PRICING_CONFIG);
-    void pushRemoteState('pricing_cms_config', DEFAULT_PRICING_CONFIG);
+    await Promise.all([
+      saveLocalObject('pricing_cms_config', DEFAULT_PRICING_CONFIG),
+      commitRemoteKey('pricing_cms_config', DEFAULT_PRICING_CONFIG),
+    ]);
   };
 
   const addReview = async (review: Omit<Review, 'id' | 'date'>) => {
@@ -1644,24 +1441,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       id: `rev-${Date.now()}`,
       date: new Date().toISOString().split('T')[0]
     };
-    setReviews(prev => [newRev, ...prev]);
+    const updated = [newRev, ...reviewsRef.current];
+    reviewsRef.current = updated;
+    setReviews(updated);
     await dbService.saveReview(newRev);
+    await commitRemoteKey('reviews', updated);
     await updateStats();
-
-    try {
-      await apiRequest('/api/review', {
-        method: 'POST',
-        body: JSON.stringify({
-          productId: review.productId,
-          customerName: review.userName,
-          email: `${review.userName.toLowerCase().replace(/\s+/g, '')}@gmail.com`,
-          rating: review.rating,
-          comment: review.comment
-        })
-      });
-    } catch (_) {
-      await dbService.enqueueSync('/api/review', 'POST', review);
-    }
   };
 
   const addService = async (service: Omit<ServiceItem, 'id'>): Promise<ServiceItem> => {
@@ -1672,33 +1457,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = [newServ, ...servicesRef.current];
     servicesRef.current = updated;
     setServices(updated);
-    markCloudLocalChange('services');
     await Promise.all([
       saveLocalCollection('services', updated),
-      pushRemoteState('services', updated).catch(() => {}),
+      commitRemoteKey('services', updated),
     ]);
     return newServ;
   };
 
   const updateService = async (service: ServiceItem) => {
-    const updated = servicesRef.current.map(s => s.id === service.id ? service : s);
+    const updated = servicesRef.current.map((s) => (s.id === service.id ? service : s));
     servicesRef.current = updated;
     setServices(updated);
-    markCloudLocalChange('services');
     await Promise.all([
       saveLocalCollection('services', updated),
-      pushRemoteState('services', updated).catch(() => {}),
+      commitRemoteKey('services', updated),
     ]);
   };
 
   const deleteService = async (id: string) => {
-    const updated = servicesRef.current.filter(s => s.id !== id);
+    const updated = servicesRef.current.filter((s) => s.id !== id);
     servicesRef.current = updated;
     setServices(updated);
-    markCloudLocalChange('services');
     await Promise.all([
       saveLocalCollection('services', updated),
-      pushRemoteState('services', updated).catch(() => {}),
+      commitRemoteKey('services', updated),
     ]);
   };
 
@@ -1717,117 +1499,31 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = [newProj, ...projectsRef.current];
     projectsRef.current = updated;
     setProjects(updated);
-    markCloudLocalChange('projects');
     await Promise.all([
       saveLocalCollection('projects', updated),
-      pushRemoteState('projects', updated).catch(() => {}),
+      commitRemoteKey('projects', updated),
     ]);
-
-    try {
-      // Keep the stable local id. Previously the API id replaced it and the
-      // old record was left behind, producing duplicate cards after reload.
-      const res = await apiRequest('/api/admin/projects', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: newProj.title,
-          slug: newProj.slug,
-          category: newProj.category,
-          shortDescription: newProj.shortDescription || '',
-          description: newProj.description,
-          location: newProj.location,
-          projectType: newProj.projectType || 'Residential Project',
-          clientType: newProj.clientType || 'Private Residence',
-          duration: newProj.duration || '',
-          materials: newProj.materials || '',
-          services: newProj.services || '',
-          coverImage: newProj.coverImage || newProj.image || newProj.mainImageUrl,
-          mainImageUrl: newProj.mainImageUrl || newProj.coverImage || newProj.image,
-          imagesList: JSON.stringify(newProj.galleryImages || []),
-          specsJson: JSON.stringify(newProj.specs || {}),
-          deliverablesJson: JSON.stringify(newProj.deliverables || []),
-          completedDate: newProj.completedDate,
-          featured: newProj.featured,
-          displayOrder: newProj.displayOrder,
-          status: newProj.status || 'Completed'
-        })
-      });
-      const remoteId = extractRemoteId(res);
-      if (remoteId) {
-        newProj.remoteId = remoteId;
-        const withRemote = [newProj, ...projects];
-        setProjects(withRemote);
-        saveLocalCollection('projects', withRemote);
-      }
-    } catch (_) {
-      await dbService.enqueueSync('/api/admin/projects', 'POST', newProj);
-    }
-
     return newProj;
   };
 
   const updateProject = async (project: ProjectShowcase) => {
-    const updated = projectsRef.current.map(p => p.id === project.id ? project : p);
+    const updated = projectsRef.current.map((p) => (p.id === project.id ? project : p));
     projectsRef.current = updated;
     setProjects(updated);
-    markCloudLocalChange('projects');
     await Promise.all([
       saveLocalCollection('projects', updated),
-      pushRemoteState('projects', updated).catch(() => {}),
+      commitRemoteKey('projects', updated),
     ]);
-    const targetId = project.remoteId || project.id;
-    if (!isGuid(targetId)) return;
-
-    try {
-      await apiRequest(`/api/admin/projects/${targetId}`, {
-        method: 'PUT',
-        body: JSON.stringify({
-          title: project.title,
-          slug: project.slug,
-          category: project.category,
-          shortDescription: project.shortDescription || '',
-          description: project.description,
-          location: project.location,
-          projectType: project.projectType,
-          clientType: project.clientType,
-          duration: project.duration,
-          materials: project.materials,
-          services: project.services,
-          coverImage: project.coverImage || project.image || project.mainImageUrl,
-          mainImageUrl: project.mainImageUrl || project.coverImage || project.image,
-          imagesList: JSON.stringify(project.galleryImages || []),
-          specsJson: JSON.stringify(project.specs || {}),
-          deliverablesJson: JSON.stringify(project.deliverables || []),
-          completedDate: project.completedDate,
-          featured: project.featured,
-          displayOrder: project.displayOrder,
-          status: project.status || 'Completed'
-        })
-      });
-    } catch (_) {
-      await dbService.enqueueSync(`/api/admin/projects/${targetId}`, 'PUT', project);
-    }
   };
 
   const deleteProject = async (id: string) => {
-    const existing = projectsRef.current.find(p => p.id === id);
-    const targetId = existing?.remoteId || id;
-    const updated = projectsRef.current.filter(p => p.id !== id);
+    const updated = projectsRef.current.filter((p) => p.id !== id);
     projectsRef.current = updated;
     setProjects(updated);
-    markCloudLocalChange('projects');
     await Promise.all([
       saveLocalCollection('projects', updated),
-      pushRemoteState('projects', updated).catch(() => {}),
+      commitRemoteKey('projects', updated),
     ]);
-    if (!isGuid(targetId)) return;
-
-    try {
-      await apiRequest(`/api/admin/projects/${targetId}`, {
-        method: 'DELETE'
-      });
-    } catch (_) {
-      await dbService.enqueueSync(`/api/admin/projects/${targetId}`, 'DELETE', { id: targetId });
-    }
   };
 
   const addCategory = async (category: Omit<CategoryInfo, 'id'>): Promise<CategoryInfo> => {
@@ -1835,22 +1531,34 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...category,
       id: `cat-${Date.now()}`
     };
-    const updated = [...categories, newCat];
+    const updated = [...categoriesRef.current, newCat];
+    categoriesRef.current = updated;
     setCategories(updated);
-    saveLocalCollection('categories', updated);
+    await Promise.all([
+      saveLocalCollection('categories', updated),
+      commitRemoteKey('categories', updated),
+    ]);
     return newCat;
   };
 
   const updateCategory = async (category: CategoryInfo) => {
-    const updated = categories.map(c => c.id === category.id ? category : c);
+    const updated = categoriesRef.current.map((c) => (c.id === category.id ? category : c));
+    categoriesRef.current = updated;
     setCategories(updated);
-    saveLocalCollection('categories', updated);
+    await Promise.all([
+      saveLocalCollection('categories', updated),
+      commitRemoteKey('categories', updated),
+    ]);
   };
 
   const deleteCategory = async (id: string) => {
-    const updated = categories.filter(c => c.id !== id);
+    const updated = categoriesRef.current.filter((c) => c.id !== id);
+    categoriesRef.current = updated;
     setCategories(updated);
-    saveLocalCollection('categories', updated);
+    await Promise.all([
+      saveLocalCollection('categories', updated),
+      commitRemoteKey('categories', updated),
+    ]);
   };
 
   const addTeamMember = async (member: Omit<TeamMember, 'id'>): Promise<TeamMember> => {
@@ -1861,33 +1569,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = [...teamMembersRef.current, newMember];
     teamMembersRef.current = updated;
     setTeamMembers(updated);
-    markCloudLocalChange('team_members');
     await Promise.all([
       saveLocalCollection('team_members', updated),
-      pushRemoteState('team_members', updated).catch(() => {}),
+      commitRemoteKey('team_members', updated),
     ]);
     return newMember;
   };
 
   const updateTeamMember = async (member: TeamMember) => {
-    const updated = teamMembersRef.current.map(m => m.id === member.id ? member : m);
+    const updated = teamMembersRef.current.map((m) => (m.id === member.id ? member : m));
     teamMembersRef.current = updated;
     setTeamMembers(updated);
-    markCloudLocalChange('team_members');
     await Promise.all([
       saveLocalCollection('team_members', updated),
-      pushRemoteState('team_members', updated).catch(() => {}),
+      commitRemoteKey('team_members', updated),
     ]);
   };
 
   const deleteTeamMember = async (id: string) => {
-    const updated = teamMembersRef.current.filter(m => m.id !== id);
+    const updated = teamMembersRef.current.filter((m) => m.id !== id);
     teamMembersRef.current = updated;
     setTeamMembers(updated);
-    markCloudLocalChange('team_members');
     await Promise.all([
       saveLocalCollection('team_members', updated),
-      pushRemoteState('team_members', updated).catch(() => {}),
+      commitRemoteKey('team_members', updated),
     ]);
   };
 
@@ -1899,33 +1604,30 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = [newItem, ...projectShowcasesRef.current];
     projectShowcasesRef.current = updated;
     setProjectShowcases(updated);
-    markCloudLocalChange('project_showcases');
     await Promise.all([
       saveLocalCollection('project_showcases', updated),
-      pushRemoteState('project_showcases', updated).catch(() => {}),
+      commitRemoteKey('project_showcases', updated),
     ]);
     return newItem;
   };
 
   const updateProjectShowcase = async (item: ProjectShowcaseItem) => {
-    const updated = projectShowcasesRef.current.map(p => p.id === item.id ? item : p);
+    const updated = projectShowcasesRef.current.map((p) => (p.id === item.id ? item : p));
     projectShowcasesRef.current = updated;
     setProjectShowcases(updated);
-    markCloudLocalChange('project_showcases');
     await Promise.all([
       saveLocalCollection('project_showcases', updated),
-      pushRemoteState('project_showcases', updated).catch(() => {}),
+      commitRemoteKey('project_showcases', updated),
     ]);
   };
 
   const deleteProjectShowcase = async (id: string) => {
-    const updated = projectShowcasesRef.current.filter(p => p.id !== id);
+    const updated = projectShowcasesRef.current.filter((p) => p.id !== id);
     projectShowcasesRef.current = updated;
     setProjectShowcases(updated);
-    markCloudLocalChange('project_showcases');
     await Promise.all([
       saveLocalCollection('project_showcases', updated),
-      pushRemoteState('project_showcases', updated).catch(() => {}),
+      commitRemoteKey('project_showcases', updated),
     ]);
   };
 
@@ -1935,10 +1637,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ): Promise<void> => {
     whatIsYourProjectRef.current = updated;
     setWhatIsYourProject(updated);
-    markCloudLocalChange('what_is_your_project');
     const writes: Promise<unknown>[] = [
       saveLocalCollection('what_is_your_project', updated),
-      pushRemoteState('what_is_your_project', updated).catch(() => {}),
+      commitRemoteKey('what_is_your_project', updated),
     ];
 
     if (syncFabricationItems) {
@@ -1949,10 +1650,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
       pricingConfigRef.current = nextConfig;
       setPricingConfig(nextConfig);
-      markCloudLocalChange('pricing_cms_config');
       writes.push(
         saveLocalObject('pricing_cms_config', nextConfig),
-        pushRemoteState('pricing_cms_config', nextConfig).catch(() => {})
+        commitRemoteKey('pricing_cms_config', nextConfig)
       );
     }
 
@@ -2289,7 +1989,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       deleteCustomDesign,
       addReview,
       getWhatsAppUrl,
-      refreshFromApi: syncWithSupabase,
+      refreshFromApi: () => syncWithSupabase(true),
       fetchQuotes,
       fetchOrders,
       fetchContactMessages,
