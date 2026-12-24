@@ -107,7 +107,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const saved = localStorage.getItem('msf_cart');
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           return parsed.map(item => {
             const width = Number(item.width) || 1;
             const height = Number(item.height) || 1;
@@ -128,7 +128,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
     } catch (_) {}
-    return DEFAULT_BLUEPRINT_ITEMS;
+    return [];
   });
 
   const [cartOpen, setCartOpen] = useState(false);
@@ -311,15 +311,18 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const cartTax = 0;
   const cartTotal = Math.max(0, cartSubtotal - cartDiscount);
 
-  const generateWhatsAppCartMessage = (customerName = 'Ali Khan', customerPhone = '+92 300 1234567', notes = 'Modern Home'): string => {
+  const generateWhatsAppCartMessage = (customerName = '', customerPhone = '', notes = ''): string => {
     const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
     const totalArea = cart.reduce((sum, item) => sum + (item.area * item.quantity), 0);
 
     let msg = `*Mughal Steel Fabrication – New Inquiry*\n\n`;
-    msg += `*Customer Details:*\n`;
-    msg += `Name: ${customerName}\n`;
-    msg += `Phone: ${customerPhone}\n`;
-    msg += `Project: ${notes}\n\n`;
+    if (customerName.trim() || customerPhone.trim() || notes.trim()) {
+      msg += `*Customer Details:*\n`;
+      if (customerName.trim()) msg += `Name: ${customerName.trim()}\n`;
+      if (customerPhone.trim()) msg += `Phone: ${customerPhone.trim()}\n`;
+      if (notes.trim()) msg += `Project: ${notes.trim()}\n`;
+      msg += `\n`;
+    }
     msg += `*Products List:*\n`;
 
     cart.forEach((item, idx) => {

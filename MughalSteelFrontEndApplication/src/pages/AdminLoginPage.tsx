@@ -10,7 +10,7 @@ export const AdminLoginPage: React.FC = () => {
   const navigate = useNavigate();
   const { login, isAdmin, isAuthenticated, logout, error: authError } = useAuth();
 
-  const [email, setEmail] = useState('mughalsteelfabrication51@gmail.com');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -123,7 +123,7 @@ export const AdminLoginPage: React.FC = () => {
             </div>
           )}
 
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <form onSubmit={handleLoginSubmit} autoComplete="off" className="space-y-4">
               
               {/* Email */}
               <div className="space-y-1.5">
@@ -137,9 +137,10 @@ export const AdminLoginPage: React.FC = () => {
                   <input
                     type="email"
                     required
+                    autoComplete="off"
                     value={email}
                     onChange={(e) => { setEmail(e.target.value); if (errorMsg) setErrorMsg(null); }}
-                    placeholder="mughalsteelfabrication51@gmail.com"
+                    placeholder="Enter admin email"
                     className="w-full pl-10 pr-4 py-2.5 bg-[#060911]/90 border border-stone-700/90 rounded-xl text-xs font-sans text-stone-100 placeholder-stone-600 focus:outline-none focus:border-brand-gold focus:ring-1 focus:ring-brand-gold transition shadow-inner"
                   />
                 </div>
@@ -157,6 +158,7 @@ export const AdminLoginPage: React.FC = () => {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
+                    autoComplete="new-password"
                     value={password}
                     onChange={(e) => { setPassword(e.target.value); if (errorMsg) setErrorMsg(null); }}
                     placeholder="••••••••••••"

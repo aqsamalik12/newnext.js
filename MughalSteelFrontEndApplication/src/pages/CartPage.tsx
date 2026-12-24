@@ -20,9 +20,9 @@ export const CartPage: React.FC = () => {
   const { formatPrice } = useCurrency();
 
   // Customer Details for WhatsApp Message
-  const [customerName, setCustomerName] = useState('Ali Khan');
-  const [customerPhone, setCustomerPhone] = useState('+92 300 1234567');
-  const [customerProject, setCustomerProject] = useState('Modern Home');
+  const [customerName, setCustomerName] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerProject, setCustomerProject] = useState('');
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -39,10 +39,13 @@ export const CartPage: React.FC = () => {
 
   const generateWhatsAppMessage = () => {
     let msg = `*Mughal Steel Fabrication - New Inquiry*\n\n`;
-    msg += `*Customer Details:*\n`;
-    msg += `Name: ${customerName}\n`;
-    msg += `Phone: ${customerPhone}\n`;
-    msg += `Project: ${customerProject}\n\n`;
+    if (customerName.trim() || customerPhone.trim() || customerProject.trim()) {
+      msg += `*Customer Details:*\n`;
+      if (customerName.trim()) msg += `Name: ${customerName.trim()}\n`;
+      if (customerPhone.trim()) msg += `Phone: ${customerPhone.trim()}\n`;
+      if (customerProject.trim()) msg += `Project: ${customerProject.trim()}\n`;
+      msg += `\n`;
+    }
     msg += `*Products List:*\n`;
 
     cart.forEach((item, idx) => {
@@ -270,6 +273,7 @@ export const CartPage: React.FC = () => {
                       type="text" 
                       value={customerName} 
                       onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="Enter your name"
                       className="w-full bg-brand-dark border border-brand-light p-2 text-stone-100 rounded focus:border-brand-gold outline-none"
                     />
                   </div>
@@ -280,6 +284,7 @@ export const CartPage: React.FC = () => {
                       type="text" 
                       value={customerPhone} 
                       onChange={(e) => setCustomerPhone(e.target.value)}
+                      placeholder="+92 3XX XXXXXXX"
                       className="w-full bg-brand-dark border border-brand-light p-2 text-stone-100 rounded focus:border-brand-gold outline-none font-mono"
                     />
                   </div>
@@ -290,6 +295,7 @@ export const CartPage: React.FC = () => {
                       type="text" 
                       value={customerProject} 
                       onChange={(e) => setCustomerProject(e.target.value)}
+                      placeholder="e.g. Modern Home, Villa, Plaza"
                       className="w-full bg-brand-dark border border-brand-light p-2 text-stone-100 rounded focus:border-brand-gold outline-none"
                     />
                   </div>
