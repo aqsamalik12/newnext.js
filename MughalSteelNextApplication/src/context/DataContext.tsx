@@ -146,6 +146,9 @@ interface DataContextType {
   dbStats: DbStats | null;
   isOnline: boolean;
   isSyncing: boolean;
+  lastSyncError: string | null;
+  lastSyncAt: number | null;
+  clearSyncError: () => void;
   exportDatabase: () => Promise<string>;
 }
 
@@ -252,6 +255,59 @@ const buildFabricationItemsFromWip = (wipList: WhatIsYourProjectItem[]): AdminFa
       });
   });
   return items;
+};
+
+const buildCategoriesFromWip = (
+  wipList: WhatIsYourProjectItem[],
+  existingCats: CategoryInfo[] = []
+): CategoryInfo[] => {
+  return wipList.map((w, idx) => {
+    const normName = (w.category || w.title || '').trim().toLowerCase();
+    const matchedExisting = existingCats.find(
+      (c) => c.name.trim().toLowerCase() === normName
+    );
+    const matchedSeed = PROJECT_CATEGORIES_DATA.find(
+      (c) => c.name.trim().toLowerCase() === normName
+    );
+    const slug =
+      w.slug ||
+      matchedExisting?.slug ||
+      matchedSeed?.slug ||
+      (w.category || `category-${idx + 1}`)
+        .toLowerCase()
+        .replace(/[\s&]+/g, '-')
+        .replace(/[^a-z0-9-]/g, '')
+        .replace(/-+/g, '-')
+        .replace(/^-|-$/g, '');
+
+    const subItems = (w.subcategories || [])
+      .filter((s) => s.active !== false && s.title)
+      .map((s) => s.title);
+    const delivItems = Array.isArray(w.deliverables)
+      ? w.deliverables
+      : typeof w.deliverables === 'string'
+        ? w.deliverables.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+    const items =
+      subItems.length > 0
+        ? subItems
+        : delivItems.length > 0
+          ? delivItems
+          : matchedExisting?.items?.length
+            ? matchedExisting.items
+            : matchedSeed?.items || ['Front Gates', 'Balcony Railing', 'Stair Railing'];
+
+    return {
+      id: matchedExisting?.id || matchedSeed?.id || `cat-${w.id || idx + 1}`,
+      name: (w.category || w.title || matchedExisting?.name || 'Project Category') as any,
+      slug,
+      tagline: w.tagline || matchedExisting?.tagline || matchedSeed?.tagline || 'Custom architectural steel fabrication',
+      description: w.description || w.tagline || matchedExisting?.description || matchedSeed?.description || '',
+      heroImage: w.image || matchedExisting?.heroImage || matchedSeed?.heroImage || '',
+      items: items as any,
+      popularProducts: matchedExisting?.popularProducts || matchedSeed?.popularProducts || [],
+    };
+  });
 };
 
 const normalizeSavedWipItems = (saved: WhatIsYourProjectItem[]): WhatIsYourProjectItem[] =>
@@ -435,6 +491,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [lastSyncError, setLastSyncError] = useState<string | null>(null);
+  const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
+  const clearSyncError = useCallback(() => setLastSyncError(null), []);
   const lastSyncedAtRef = useRef<Record<string, number>>({});
   const cloudHydratedKeysRef = useRef<Set<string>>(new Set());
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
@@ -767,7 +826,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       case 'categories': {
         if (Array.isArray(data)) {
-          const list = data as CategoryInfo[];
+          const rawList = data as CategoryInfo[];
+          // If Supabase categories row is empty while What Is Your Project has categories,
+          // derive live categories from What Is Your Project so MegaMenu / CategoriesPage / Shop never go blank.
+          const list =
+            rawList.length > 0
+              ? rawList
+              : whatIsYourProjectRef.current.length > 0
+                ? buildCategoriesFromWip(whatIsYourProjectRef.current, PROJECT_CATEGORIES_DATA)
+                : rawList;
           categoriesRef.current = list;
           setCategories(list);
           writeSilentCollection('categories', list);
@@ -798,6 +865,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           whatIsYourProjectRef.current = normalized;
           setWhatIsYourProject(normalized);
           writeSilentCollection('what_is_your_project', normalized);
+          if (normalized.length > 0 && categoriesRef.current.length === 0) {
+            const derivedCats = buildCategoriesFromWip(normalized, PROJECT_CATEGORIES_DATA);
+            categoriesRef.current = derivedCats;
+            setCategories(derivedCats);
+            writeSilentCollection('categories', derivedCats);
+          }
         }
         break;
       }
@@ -895,9 +968,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (res.updatedAt) {
         lastSyncedAtRef.current[key] = res.updatedAt;
       }
+      setLastSyncAt(res.updatedAt || Date.now());
+      setLastSyncError(null);
       setIsOnline(true);
       return true;
     }
+    setLastSyncError(res.error || `Could not save "${key}" to Supabase database.`);
     return false;
   }, []);
 
@@ -1699,6 +1775,15 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         saveLocalObject('pricing_cms_config', nextConfig),
         commitRemoteKey('pricing_cms_config', nextConfig)
       );
+
+      // Keep public categories (MegaMenu, Header, /categories, Shop filter) in sync with What Is Your Project
+      const syncedCategories = buildCategoriesFromWip(updated, categoriesRef.current);
+      categoriesRef.current = syncedCategories;
+      setCategories(syncedCategories);
+      writes.push(
+        saveLocalCollection('categories', syncedCategories),
+        commitRemoteKey('categories', syncedCategories)
+      );
     }
 
     await Promise.all(writes);
@@ -1809,7 +1894,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     designOrSubcategoryId: any, 
     maybeDesign?: any
   ): Promise<ProjectDesignItem> => {
-    let subcategoryId = typeof designOrSubcategoryId === 'string' ? designOrSubcategoryId : undefined;
+    let subcategoryId =
+      typeof designOrSubcategoryId === 'string'
+        ? designOrSubcategoryId
+        : typeof maybeDesign === 'string'
+          ? maybeDesign
+          : undefined;
     let designData: any = typeof designOrSubcategoryId === 'object' ? designOrSubcategoryId : maybeDesign;
 
     if (!subcategoryId && designData?.subcategoryId) {
@@ -1886,7 +1976,12 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     designOrSubcategoryId: any, 
     maybeDesign?: any
   ) => {
-    let subcategoryId = typeof designOrSubcategoryId === 'string' ? designOrSubcategoryId : undefined;
+    let subcategoryId =
+      typeof designOrSubcategoryId === 'string'
+        ? designOrSubcategoryId
+        : typeof maybeDesign === 'string'
+          ? maybeDesign
+          : undefined;
     let design: ProjectDesignItem = typeof designOrSubcategoryId === 'object' ? designOrSubcategoryId : maybeDesign;
 
     if (!subcategoryId && design?.subcategoryId) {
@@ -2041,6 +2136,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       dbStats,
       isOnline,
       isSyncing,
+      lastSyncError,
+      lastSyncAt,
+      clearSyncError,
       exportDatabase
     }}>
       {children}

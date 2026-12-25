@@ -27,11 +27,14 @@ export type CloudMetaMap = Record<string, number>;
 export interface PushResult {
   ok: boolean;
   updatedAt?: number;
+  error?: string;
 }
 
 /** Keys that may contain large base64 images and should not block fast initial load. */
 export const HEAVY_CLOUD_KEYS = new Set([
   'services',
+  'what_is_your_project',
+  'products',
   'pricing_cms_config',
   'activity_logs',
 ]);
@@ -200,7 +203,7 @@ export async function pushRemoteState(key: string, data: any): Promise<PushResul
 
     if (error) {
       reportError(`write:${key}`, error);
-      return { ok: false };
+      return { ok: false, error: error.message || `Failed to save ${key} to Supabase` };
     }
 
     // Only clear pending retry if no newer write replaced the payload while in-flight
@@ -213,9 +216,9 @@ export async function pushRemoteState(key: string, data: any): Promise<PushResul
       : Date.parse(nowIso);
 
     return { ok: true, updatedAt };
-  } catch (error) {
+  } catch (error: any) {
     reportError(`write:${key}`, error);
-    return { ok: false };
+    return { ok: false, error: error?.message || `Network error saving ${key} to Supabase` };
   } finally {
     const next = Math.max(0, (inFlightCounts.get(key) || 1) - 1);
     if (next === 0) inFlightCounts.delete(key);

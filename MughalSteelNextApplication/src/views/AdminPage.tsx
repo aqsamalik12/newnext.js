@@ -139,7 +139,8 @@ export const AdminPage: React.FC = () => {
     pricingConfig, updatePricingConfig,
     contactMessages, updateContactMessageStatus, deleteContactMessage,
     activityLogs, addActivityLog,
-    fetchQuotes, fetchOrders, fetchContactMessages
+    fetchQuotes, fetchOrders, fetchContactMessages,
+    isOnline, isSyncing, lastSyncError, lastSyncAt, clearSyncError, refreshFromApi
   } = useData();
 
   const handleLogout = () => {
@@ -667,17 +668,16 @@ export const AdminPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (loadEvent) => {
-      const dataUrl = loadEvent.target?.result as string;
-      if (dataUrl) {
-        setProductForm(prev => ({
-          ...prev,
-          [field]: dataUrl
-        }));
-      }
-    };
-    reader.readAsDataURL(file);
+    void compressAdminImageFile(file, 1200, 0.78)
+      .then((dataUrl) => {
+        if (dataUrl) {
+          setProductForm(prev => ({
+            ...prev,
+            [field]: dataUrl
+          }));
+        }
+      })
+      .catch(() => {});
   };
 
   // Helper for batch uploading up to 4 images at once
@@ -691,17 +691,16 @@ export const AdminPage: React.FC = () => {
 
     Array.from(files).slice(0, 4).forEach((file, index) => {
       const targetField = targetFields[index];
-      const reader = new FileReader();
-      reader.onload = (loadEvent) => {
-        const dataUrl = loadEvent.target?.result as string;
-        if (dataUrl) {
-          setProductForm(prev => ({
-            ...prev,
-            [targetField]: dataUrl
-          }));
-        }
-      };
-      reader.readAsDataURL(file);
+      void compressAdminImageFile(file, 1200, 0.78)
+        .then((dataUrl) => {
+          if (dataUrl) {
+            setProductForm(prev => ({
+              ...prev,
+              [targetField]: dataUrl
+            }));
+          }
+        })
+        .catch(() => {});
     });
   };
 
@@ -992,10 +991,10 @@ export const AdminPage: React.FC = () => {
     };
 
     if (editingProduct) {
-      updateProduct({ ...editingProduct, ...payload });
+      await updateProduct({ ...editingProduct, ...payload });
       addActivityLog('PRODUCT_UPDATED', `Updated product: ${payload.name} (${payload.productCode})`);
     } else {
-      addProduct(payload);
+      await addProduct(payload);
       addActivityLog('PRODUCT_CREATED', `Added new catalog product: ${payload.name} (${payload.productCode})`);
     }
 
@@ -1030,11 +1029,11 @@ export const AdminPage: React.FC = () => {
     setShowProductModal(false);
   };
 
-  const handleSaveCategory = (e: React.FormEvent) => {
+  const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
     const items = categoryForm.itemsString.split(',').map(s => s.trim()).filter(Boolean);
     if (editingCategory) {
-      updateCategory({
+      await updateCategory({
         ...editingCategory,
         name: categoryForm.name as any,
         slug: categoryForm.slug,
@@ -1045,7 +1044,7 @@ export const AdminPage: React.FC = () => {
       });
       addActivityLog('CATEGORY_UPDATED', `Updated category: ${categoryForm.name}`);
     } else {
-      addCategory({
+      await addCategory({
         name: categoryForm.name as any,
         slug: categoryForm.slug || categoryForm.name.toLowerCase().replace(/\s+/g, '-'),
         tagline: categoryForm.tagline,
@@ -1059,14 +1058,14 @@ export const AdminPage: React.FC = () => {
     setShowCategoryModal(false);
   };
 
-  const handleDeleteCategory = (id: string) => {
+  const handleDeleteCategory = async (id: string) => {
     if (window.confirm('Are you sure you want to delete this category?')) {
-      deleteCategory(id);
+      await deleteCategory(id);
       addActivityLog('CATEGORY_DELETED', `Deleted category ID: ${id}`);
     }
   };
 
-  const handlePortfolioImageUpload = (
+  const handlePortfolioImageUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     index?: number
   ) => {
@@ -1074,12 +1073,10 @@ export const AdminPage: React.FC = () => {
     if (!file) return;
 
     setIsUploadingImage(true);
-    const reader = new FileReader();
-    reader.onload = (loadEvent) => {
-      const dataUrl = loadEvent.target?.result as string;
+    try {
+      const dataUrl = await compressAdminImageFile(file, 1200, 0.78);
       if (dataUrl) {
         if (index !== undefined) {
-          // Update specific gallery image
           setProjectForm(prev => {
             const nextGallery = [...prev.galleryImages];
             nextGallery[index] = dataUrl;
@@ -1090,23 +1087,23 @@ export const AdminPage: React.FC = () => {
             };
           });
         } else {
-          // Update main cover image
           setProjectForm(prev => ({
             ...prev,
             image: dataUrl,
-            galleryImages: prev.galleryImages.length > 0 
+            galleryImages: prev.galleryImages.length > 0
               ? [dataUrl, ...prev.galleryImages.slice(1)]
               : [dataUrl]
           }));
         }
       }
+    } catch {
+      // ignore invalid file
+    } finally {
       setIsUploadingImage(false);
-    };
-    reader.onerror = () => setIsUploadingImage(false);
-    reader.readAsDataURL(file);
+    }
   };
 
-  const handleSaveProject = (e: React.FormEvent) => {
+  const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
     const deliverables = projectForm.deliverablesString.split(',').map(s => s.trim()).filter(Boolean);
     const slug = projectForm.slug || projectForm.title.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-');
@@ -1142,21 +1139,21 @@ export const AdminPage: React.FC = () => {
     };
 
     if (editingProject) {
-      updateProject({
+      await updateProject({
         ...editingProject,
         ...projectPayload
       });
       addActivityLog('PORTFOLIO_UPDATED', `Updated portfolio project: ${projectForm.title}`);
     } else {
-      addProject(projectPayload);
+      await addProject(projectPayload);
       addActivityLog('PORTFOLIO_CREATED', `Added new portfolio project: ${projectForm.title}`);
     }
     setShowProjectModal(false);
   };
 
-  const handleDeleteProject = (id: string) => {
+  const handleDeleteProject = async (id: string) => {
     if (window.confirm('Are you sure you want to delete this portfolio project from database?')) {
-      deleteProject(id);
+      await deleteProject(id);
       addActivityLog('PORTFOLIO_DELETED', `Deleted portfolio project ID: ${id}`);
     }
   };
@@ -1318,8 +1315,8 @@ export const AdminPage: React.FC = () => {
     setQuotePriceInput(q.estimatedPrice || 0);
   };
 
-  const handleSaveQuoteStatus = (id: string) => {
-    updateQuoteStatus(id, quoteStatusInput, quotePriceInput);
+  const handleSaveQuoteStatus = async (id: string) => {
+    await updateQuoteStatus(id, quoteStatusInput, quotePriceInput);
     addActivityLog('QUOTE_STATUS_UPDATED', `Updated quote #${id.slice(-6)} status to ${quoteStatusInput}`);
     setEditingQuoteId(null);
   };
@@ -1350,24 +1347,24 @@ export const AdminPage: React.FC = () => {
     setShowTeamModal(true);
   };
 
-  const handleSaveTeam = (e: React.FormEvent) => {
+  const handleSaveTeam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingTeamMember) {
-      updateTeamMember({
+      await updateTeamMember({
         ...editingTeamMember,
         ...teamForm
       });
       addActivityLog('TEAM_UPDATED', `Updated team member: ${teamForm.name}`);
     } else {
-      addTeamMember(teamForm);
+      await addTeamMember(teamForm);
       addActivityLog('TEAM_CREATED', `Added new team member: ${teamForm.name}`);
     }
     setShowTeamModal(false);
   };
 
-  const handleDeleteTeam = (id: string) => {
+  const handleDeleteTeam = async (id: string) => {
     if (window.confirm('Are you sure you want to delete this team member?')) {
-      deleteTeamMember(id);
+      await deleteTeamMember(id);
       addActivityLog('TEAM_DELETED', `Deleted team member ID: ${id}`);
     }
   };
@@ -1557,25 +1554,25 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleWipImageUpload = (item: WhatIsYourProjectItem, file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
+  const handleWipImageUpload = async (item: WhatIsYourProjectItem, file: File) => {
+    try {
+      const dataUrl = await compressAdminImageFile(file, 1200, 0.78);
       if (dataUrl) {
-        updateWhatIsYourProjectItem({
+        await updateWhatIsYourProjectItem({
           ...item,
           image: dataUrl,
           updatedAt: new Date().toISOString()
         });
         addActivityLog('WIP_IMAGE_UPDATED', `Uploaded image for What Is Your Project: ${item.category}`);
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      // ignore invalid file
+    }
   };
 
-  const handleWipImageRemove = (item: WhatIsYourProjectItem) => {
+  const handleWipImageRemove = async (item: WhatIsYourProjectItem) => {
     if (window.confirm(`Are you sure you want to remove the image for ${item.category}?`)) {
-      updateWhatIsYourProjectItem({
+      await updateWhatIsYourProjectItem({
         ...item,
         image: '',
         updatedAt: new Date().toISOString()
@@ -1670,13 +1667,12 @@ export const AdminPage: React.FC = () => {
     }
   };
 
-  const handleSubcategoryImageUpload = (subcat: ProjectSubcategoryItem, file: File) => {
+  const handleSubcategoryImageUpload = async (subcat: ProjectSubcategoryItem, file: File) => {
     if (!managingDesignsCategory) return;
-    const reader = new FileReader();
-    reader.onload = (loadEvt) => {
-      const dataUrl = loadEvt.target?.result as string;
+    try {
+      const dataUrl = await compressAdminImageFile(file, 1200, 0.78);
       if (dataUrl) {
-        updateSubcategory(managingDesignsCategory.id, {
+        await updateSubcategory(managingDesignsCategory.id, {
           ...subcat,
           image: dataUrl
         });
@@ -1686,8 +1682,9 @@ export const AdminPage: React.FC = () => {
           setManagingDesignsCategory(refreshed);
         }
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      // ignore invalid file
+    }
   };
 
   const handleOpenAddDesign = () => {
@@ -1812,14 +1809,13 @@ export const AdminPage: React.FC = () => {
   };
 
   const handleDesignImageUpload = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const dataUrl = e.target?.result as string;
-      if (dataUrl) {
-        setDesignForm(prev => ({ ...prev, image: dataUrl }));
-      }
-    };
-    reader.readAsDataURL(file);
+    void compressAdminImageFile(file, 1200, 0.78)
+      .then((dataUrl) => {
+        if (dataUrl) {
+          setDesignForm(prev => ({ ...prev, image: dataUrl }));
+        }
+      })
+      .catch(() => {});
   };
 
   // Filtered Products
@@ -2202,6 +2198,39 @@ export const AdminPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3">
+            {/* Live Supabase Cloud Sync Status Pill */}
+            <button
+              type="button"
+              onClick={() => void refreshFromApi()}
+              className={`hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[11px] font-mono font-bold transition cursor-pointer ${
+                lastSyncError
+                  ? 'bg-red-950/60 border-red-500/60 text-red-200 hover:bg-red-900/70'
+                  : isSyncing
+                    ? 'bg-amber-950/50 border-brand-gold/50 text-brand-gold'
+                    : isOnline
+                      ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300 hover:bg-emerald-950/70'
+                      : 'bg-slate-900 border-slate-600 text-slate-300'
+              }`}
+              title={lastSyncAt ? `Last Supabase sync: ${new Date(lastSyncAt).toLocaleTimeString()}` : 'Click to sync with Supabase'}
+            >
+              {isSyncing ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : isOnline ? (
+                <Cloud className="w-3.5 h-3.5" />
+              ) : (
+                <CloudOff className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {lastSyncError
+                  ? 'DB Sync Error'
+                  : isSyncing
+                    ? 'Syncing DB...'
+                    : isOnline
+                      ? 'Supabase Live'
+                      : 'Offline'}
+              </span>
+            </button>
+
             {/* Logged in Admin Email Display */}
             <div className="flex items-center gap-2.5 px-3.5 py-1.5 bg-brand-navy border border-brand-gold/40 rounded-lg shadow-sm">
               <div className="w-6 h-6 rounded-full bg-brand-gold/15 border border-brand-gold/60 flex items-center justify-center text-brand-gold text-[10px] font-bold">
@@ -2224,6 +2253,33 @@ export const AdminPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Supabase Sync Error Alert Banner (only shown if a DB write fails) */}
+        {lastSyncError && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-red-950/70 border border-red-500/60 text-red-100 text-xs">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
+              <span><strong>Supabase Sync Error:</strong> {lastSyncError}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void refreshFromApi()}
+                className="px-2.5 py-1 rounded bg-red-800/80 hover:bg-red-700 text-white font-bold cursor-pointer"
+              >
+                Retry Sync
+              </button>
+              <button
+                type="button"
+                onClick={clearSyncError}
+                className="p-1 text-red-300 hover:text-white cursor-pointer"
+                aria-label="Dismiss error"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* ------------------------------------------------------------- */}
         {/* TAB 1: DASHBOARD METRICS OVERVIEW */}
@@ -2724,9 +2780,9 @@ export const AdminPage: React.FC = () => {
                           <Edit className="w-3.5 h-3.5" />
                         </button>
                         <button 
-                          onClick={() => {
+                          onClick={async () => {
                             if (window.confirm(`Delete product "${p.name}"?`)) {
-                              deleteProduct(p.id);
+                              await deleteProduct(p.id);
                               addActivityLog('PRODUCT_DELETED', `Deleted product: ${p.name}`);
                             }
                           }}
@@ -3045,8 +3101,8 @@ export const AdminPage: React.FC = () => {
                         </button>
                         {o.orderStatus === 'processing' && (
                           <button 
-                            onClick={() => {
-                              updateOrderStatus(o.id, 'shipped');
+                            onClick={async () => {
+                              await updateOrderStatus(o.id, 'shipped');
                               addActivityLog('ORDER_DISPATCHED', `Marked order #${o.id.slice(-6)} as Shipped`);
                             }}
                             className="px-2.5 py-1 bg-blue-900/60 hover:bg-blue-800 text-blue-200 rounded text-[10px] font-bold cursor-pointer"
@@ -3056,8 +3112,8 @@ export const AdminPage: React.FC = () => {
                         )}
                         {o.orderStatus === 'shipped' && (
                           <button 
-                            onClick={() => {
-                              updateOrderStatus(o.id, 'delivered');
+                            onClick={async () => {
+                              await updateOrderStatus(o.id, 'delivered');
                               addActivityLog('ORDER_DELIVERED', `Marked order #${o.id.slice(-6)} as Delivered`);
                             }}
                             className="px-2.5 py-1 bg-green-900/60 hover:bg-green-800 text-green-200 rounded text-[10px] font-bold cursor-pointer"
@@ -3890,14 +3946,13 @@ export const AdminPage: React.FC = () => {
                                 <input
                                   type="file"
                                   accept="image/*"
-                                  onChange={(e) => {
+                                  onChange={async (e) => {
                                     const file = e.target.files?.[0];
                                     if (file && managingDesignsCategory) {
-                                      const reader = new FileReader();
-                                      reader.onload = (loadEvt) => {
-                                        const dataUrl = loadEvt.target?.result as string;
+                                      try {
+                                        const dataUrl = await compressAdminImageFile(file, 1200, 0.78);
                                         if (dataUrl) {
-                                          updateProjectDesign(managingDesignsCategory.id, {
+                                          await updateProjectDesign(managingDesignsCategory.id, {
                                             ...design,
                                             image: dataUrl
                                           }, managingSubcategory.id);
@@ -3908,8 +3963,9 @@ export const AdminPage: React.FC = () => {
                                             if (sub) setManagingSubcategory(sub);
                                           }
                                         }
-                                      };
-                                      reader.readAsDataURL(file);
+                                      } catch {
+                                        // ignore invalid file
+                                      }
                                     }
                                   }}
                                   className="hidden"
@@ -6175,12 +6231,11 @@ export const AdminPage: React.FC = () => {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            const reader = new FileReader();
-                            reader.onload = (loadEvt) => {
-                              const dataUrl = loadEvt.target?.result as string;
-                              if (dataUrl) setCategoryForm(prev => ({ ...prev, heroImage: dataUrl }));
-                            };
-                            reader.readAsDataURL(file);
+                            void compressAdminImageFile(file, 1200, 0.78)
+                              .then((dataUrl) => {
+                                if (dataUrl) setCategoryForm(prev => ({ ...prev, heroImage: dataUrl }));
+                              })
+                              .catch(() => {});
                           }} 
                           className="hidden" 
                         />
@@ -6205,12 +6260,11 @@ export const AdminPage: React.FC = () => {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = (loadEvt) => {
-                          const dataUrl = loadEvt.target?.result as string;
-                          if (dataUrl) setCategoryForm(prev => ({ ...prev, heroImage: dataUrl }));
-                        };
-                        reader.readAsDataURL(file);
+                        void compressAdminImageFile(file, 1200, 0.78)
+                          .then((dataUrl) => {
+                            if (dataUrl) setCategoryForm(prev => ({ ...prev, heroImage: dataUrl }));
+                          })
+                          .catch(() => {});
                       }} 
                       className="hidden" 
                     />
@@ -7060,12 +7114,11 @@ export const AdminPage: React.FC = () => {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            const reader = new FileReader();
-                            reader.onload = (loadEvt) => {
-                              const dataUrl = loadEvt.target?.result as string;
-                              if (dataUrl) setTeamForm(prev => ({ ...prev, image: dataUrl }));
-                            };
-                            reader.readAsDataURL(file);
+                            void compressAdminImageFile(file, 1200, 0.78)
+                              .then((dataUrl) => {
+                                if (dataUrl) setTeamForm(prev => ({ ...prev, image: dataUrl }));
+                              })
+                              .catch(() => {});
                           }} 
                           className="hidden" 
                         />
@@ -7090,12 +7143,11 @@ export const AdminPage: React.FC = () => {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = (loadEvt) => {
-                          const dataUrl = loadEvt.target?.result as string;
-                          if (dataUrl) setTeamForm(prev => ({ ...prev, image: dataUrl }));
-                        };
-                        reader.readAsDataURL(file);
+                        void compressAdminImageFile(file, 1200, 0.78)
+                          .then((dataUrl) => {
+                            if (dataUrl) setTeamForm(prev => ({ ...prev, image: dataUrl }));
+                          })
+                          .catch(() => {});
                       }} 
                       className="hidden" 
                     />
@@ -7240,12 +7292,11 @@ export const AdminPage: React.FC = () => {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            const reader = new FileReader();
-                            reader.onload = (loadEvt) => {
-                              const dataUrl = loadEvt.target?.result as string;
-                              if (dataUrl) setWipForm(prev => ({ ...prev, image: dataUrl }));
-                            };
-                            reader.readAsDataURL(file);
+                            void compressAdminImageFile(file, 1200, 0.78)
+                              .then((dataUrl) => {
+                                if (dataUrl) setWipForm(prev => ({ ...prev, image: dataUrl }));
+                              })
+                              .catch(() => {});
                           }} 
                           className="hidden" 
                         />
@@ -7269,12 +7320,11 @@ export const AdminPage: React.FC = () => {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = (loadEvt) => {
-                          const dataUrl = loadEvt.target?.result as string;
-                          if (dataUrl) setWipForm(prev => ({ ...prev, image: dataUrl }));
-                        };
-                        reader.readAsDataURL(file);
+                        void compressAdminImageFile(file, 1200, 0.78)
+                          .then((dataUrl) => {
+                            if (dataUrl) setWipForm(prev => ({ ...prev, image: dataUrl }));
+                          })
+                          .catch(() => {});
                       }} 
                       className="hidden" 
                     />
@@ -7394,12 +7444,11 @@ export const AdminPage: React.FC = () => {
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
-                          const reader = new FileReader();
-                          reader.onload = (loadEvt) => {
-                            const dataUrl = loadEvt.target?.result as string;
-                            if (dataUrl) setSubcategoryForm(prev => ({ ...prev, image: dataUrl }));
-                          };
-                          reader.readAsDataURL(file);
+                          void compressAdminImageFile(file, 1200, 0.78)
+                            .then((dataUrl) => {
+                              if (dataUrl) setSubcategoryForm(prev => ({ ...prev, image: dataUrl }));
+                            })
+                            .catch(() => {});
                         }}
                         className="hidden"
                       />
