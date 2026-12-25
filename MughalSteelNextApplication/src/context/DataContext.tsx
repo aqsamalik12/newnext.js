@@ -402,7 +402,7 @@ function sanitizePricingConfig(
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [products, setProducts] = useState<Product[]>(SEED_PRODUCTS);
+  const [products, setProducts] = useState<Product[]>(() => readLocalCollection('products', SEED_PRODUCTS));
   const [quotes, setQuotes] = useState<Quote[]>(() => readLocalCollection<Quote>('quotes', []));
   const [orders, setOrders] = useState<Order[]>(() => readLocalCollection<Order>('orders', []));
   const [savedDesigns, setSavedDesigns] = useState<CustomDesign[]>(() =>
@@ -429,8 +429,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return DEFAULT_SETTINGS;
   });
   const [discounts, setDiscounts] = useState<Discount[]>([]);
-  const [blogs, setBlogs] = useState<BlogPost[]>(SEED_BLOGS);
-  const [testimonials, setTestimonials] = useState<Testimonial[]>(SEED_TESTIMONIALS);
+  const [blogs, setBlogs] = useState<BlogPost[]>(() => readLocalCollection('blogs', SEED_BLOGS));
+  const [testimonials, setTestimonials] = useState<Testimonial[]>(() => readLocalCollection('testimonials', SEED_TESTIMONIALS));
   const [services, setServices] = useState<ServiceItem[]>(() => readLocalCollection('services', SEED_SERVICES));
   const [projects, setProjects] = useState<ProjectShowcase[]>(() => readLocalCollection('projects', SEED_PROJECTS));
   const [categories, setCategories] = useState<CategoryInfo[]>(() => readLocalCollection('categories', PROJECT_CATEGORIES_DATA));
@@ -769,6 +769,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const list = data as Product[];
           productsRef.current = list;
           setProducts(list);
+          writeLocalCollection('products', list);
           void dbService.saveProducts(list).catch(() => {});
           markIdbSnapshot('products');
           markLocalSynced('products');
@@ -789,6 +790,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const list = data as BlogPost[];
           blogsRef.current = list;
           setBlogs(list);
+          writeLocalCollection('blogs', list);
           void dbService.saveBlogs(list).catch(() => {});
           markIdbSnapshot('blogs');
           markLocalSynced('blogs');
@@ -800,6 +802,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const list = data as Testimonial[];
           testimonialsRef.current = list;
           setTestimonials(list);
+          writeLocalCollection('testimonials', list);
           void dbService.saveTestimonials(list).catch(() => {});
           markIdbSnapshot('testimonials');
           markLocalSynced('testimonials');
@@ -1260,6 +1263,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = [newPost, ...blogsRef.current];
     blogsRef.current = updated;
     setBlogs(updated);
+    writeLocalCollection('blogs', updated);
     await dbService.saveBlog(newPost);
     markIdbSnapshot('blogs');
     markLocalChange('blogs');
@@ -1272,6 +1276,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = blogsRef.current.map((b) => (b.id === post.id ? post : b));
     blogsRef.current = updated;
     setBlogs(updated);
+    writeLocalCollection('blogs', updated);
     await dbService.saveBlog(post);
     markIdbSnapshot('blogs');
     markLocalChange('blogs');
@@ -1282,6 +1287,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = blogsRef.current.filter((b) => b.id !== id);
     blogsRef.current = updated;
     setBlogs(updated);
+    writeLocalCollection('blogs', updated);
     await dbService.deleteBlog(id);
     markIdbSnapshot('blogs');
     markLocalChange('blogs');
@@ -1294,6 +1300,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = [newTest, ...testimonialsRef.current];
     testimonialsRef.current = updated;
     setTestimonials(updated);
+    writeLocalCollection('testimonials', updated);
     await dbService.saveTestimonial(newTest);
     markIdbSnapshot('testimonials');
     markLocalChange('testimonials');
@@ -1306,6 +1313,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = testimonialsRef.current.map((t) => (t.id === test.id ? test : t));
     testimonialsRef.current = updated;
     setTestimonials(updated);
+    writeLocalCollection('testimonials', updated);
     await dbService.saveTestimonial(test);
     markIdbSnapshot('testimonials');
     markLocalChange('testimonials');
@@ -1316,6 +1324,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = testimonialsRef.current.filter((t) => t.id !== id);
     testimonialsRef.current = updated;
     setTestimonials(updated);
+    writeLocalCollection('testimonials', updated);
     await dbService.deleteTestimonial(id);
     markIdbSnapshot('testimonials');
     markLocalChange('testimonials');
@@ -1391,6 +1400,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = [newProd, ...productsRef.current];
     productsRef.current = updated;
     setProducts(updated);
+    writeLocalCollection('products', updated);
     await dbService.saveProduct(newProd);
     markIdbSnapshot('products');
     markLocalChange('products');
@@ -1403,6 +1413,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = productsRef.current.map((p) => (p.id === product.id ? product : p));
     productsRef.current = updated;
     setProducts(updated);
+    writeLocalCollection('products', updated);
     await dbService.saveProduct(product);
     markIdbSnapshot('products');
     markLocalChange('products');
@@ -1413,6 +1424,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = productsRef.current.filter((p) => p.id !== id);
     productsRef.current = updated;
     setProducts(updated);
+    writeLocalCollection('products', updated);
     await dbService.deleteProduct(id);
     markIdbSnapshot('products');
     markLocalChange('products');

@@ -23,7 +23,7 @@ const CONTENT_STORE = 'collections';
  * and never break Supabase Auth / session tokens stored in localStorage.
  * Oversized sections live exclusively in IndexedDB (`MughalSteelContentDB`).
  */
-const MAX_LOCALSTORAGE_CHARS = 180_000;
+const MAX_LOCALSTORAGE_CHARS = 1_100_000;
 
 /** Evict any oversized legacy `mfg_*` localStorage keys so quota stays healthy. */
 export function pruneOversizedLocalStorage(): void {

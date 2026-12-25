@@ -123,7 +123,7 @@ export const AdminPage: React.FC = () => {
   const navigate = useNavigate();
   const { isAdmin, logout, user, resetPasswordDirectly } = useAuth();
   const { 
-    products, quotes, orders, savedDesigns, studio3DDesigns, updateStudio3DDesign, deleteStudio3DDesign, addProduct, updateProduct, deleteProduct, 
+    products, quotes, orders, savedDesigns, deleteCustomDesign, studio3DDesigns, updateStudio3DDesign, deleteStudio3DDesign, addProduct, updateProduct, deleteProduct, 
     updateQuoteStatus, updateOrderStatus,
     settings, updateSettings,
     testimonials, addTestimonial, updateTestimonial, deleteTestimonial,
@@ -589,8 +589,14 @@ export const AdminPage: React.FC = () => {
   const [quoteStatusInput, setQuoteStatusInput] = useState<any>('Pending');
   const [quotePriceInput, setQuotePriceInput] = useState<number>(0);
 
-  // Global Settings form state
-  const [settingsForm, setSettingsForm] = useState<any>(null);
+  // Global Settings form state (auto-hydrates from Supabase until admin starts editing)
+  const [settingsForm, setSettingsFormState] = useState<any>(null);
+  const settingsEditedRef = React.useRef(false);
+  const setSettingsForm = (updater: any) => {
+    settingsEditedRef.current = true;
+    setSettingsFormState(updater);
+  };
+  const [editingTestimonial, setEditingTestimonial] = useState<Testimonial | null>(null);
 
   // Admin Password Management State
   const [adminNewPass, setAdminNewPass] = useState('');
@@ -600,10 +606,10 @@ export const AdminPage: React.FC = () => {
   const [adminPassLoading, setAdminPassLoading] = useState(false);
 
   useEffect(() => {
-    if (settings && !settingsForm) {
-      setSettingsForm(settings);
+    if (settings && !settingsEditedRef.current) {
+      setSettingsFormState(settings);
     }
-  }, [settings, settingsForm]);
+  }, [settings]);
 
   const handleAdminPasswordUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1214,16 +1220,30 @@ export const AdminPage: React.FC = () => {
     const cleanName = testimonialForm.name.trim();
     const cleanText = testimonialForm.text.trim();
     if (!cleanName || !cleanText) return;
-    await addTestimonial({
-      name: cleanName,
-      location: testimonialForm.location.trim() || 'Pakistan',
-      projectType: 'Architectural Fabrication',
-      rating: testimonialForm.rating,
-      text: cleanText,
-      featured: testimonialForm.featured,
-      published: testimonialForm.published
-    });
-    addActivityLog('TESTIMONIAL_CREATED', `Added client feedback from: ${cleanName}`);
+    if (editingTestimonial) {
+      await updateTestimonial({
+        ...editingTestimonial,
+        name: cleanName,
+        location: testimonialForm.location.trim() || 'Pakistan',
+        rating: testimonialForm.rating,
+        text: cleanText,
+        featured: testimonialForm.featured,
+        published: testimonialForm.published
+      });
+      addActivityLog('TESTIMONIAL_UPDATED', `Updated client feedback from: ${cleanName}`);
+    } else {
+      await addTestimonial({
+        name: cleanName,
+        location: testimonialForm.location.trim() || 'Pakistan',
+        projectType: 'Architectural Fabrication',
+        rating: testimonialForm.rating,
+        text: cleanText,
+        featured: testimonialForm.featured,
+        published: testimonialForm.published
+      });
+      addActivityLog('TESTIMONIAL_CREATED', `Added client feedback from: ${cleanName}`);
+    }
+    setEditingTestimonial(null);
     setShowTestimonialModal(false);
   };
 
@@ -3137,19 +3157,65 @@ export const AdminPage: React.FC = () => {
         )}
 
         {/* ------------------------------------------------------------- */}
-        {/* TAB 6: CUSTOMER DESIGNS / CUSTOMIZATION REQUESTS */}
+        {/* TAB 6: CUSTOMER DESIGNS / 3D BUILDING SCANS */}
         {/* ------------------------------------------------------------- */}
         {activeTab === 'designs' && (
           <div className="bg-brand-navy border border-brand-light/60 p-6 rounded-xl space-y-6 text-xs text-stone-300 animate-fade-in">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-4">
               <div>
-                <h3 className="font-heading font-bold text-sm uppercase text-stone-100">Customer Designs / Customization Requests</h3>
-                <p className="text-slate-400 text-[11px]">Bespoke configurations created via Custom Door Wizard & Virtual Try-On</p>
+                <h3 className="font-heading font-bold text-sm uppercase text-stone-100">Customer Designs &amp; 3D Building Scans</h3>
+                <p className="text-slate-400 text-[11px]">Live 360° 3D Fabrication Studio designs &amp; Custom Door Wizard configurations synced from Supabase</p>
               </div>
               <span className="px-3 py-1 bg-brand-gold/10 border border-brand-gold/40 text-brand-gold font-mono font-bold rounded-lg text-xs">
-                Total: {savedDesigns.length} Custom Designs
+                Total: {savedDesigns.length + studio3DDesigns.length} Saved Designs
               </span>
             </div>
+
+            {/* 3D Building Scanner & Fabrication Studio Saved Designs */}
+            {studio3DDesigns.length > 0 && (
+              <div className="space-y-3">
+                <h4 className="font-heading font-bold text-xs uppercase tracking-wider text-brand-gold">
+                  3D Building Studio Designs ({studio3DDesigns.length})
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {studio3DDesigns.map(sd => (
+                    <div key={sd.id} className="bg-brand-dark border border-brand-gold/40 p-5 rounded-xl space-y-3 flex flex-col justify-between shadow">
+                      <div>
+                        <div className="flex justify-between items-center text-[10px] text-brand-gold font-mono font-bold uppercase">
+                          <span>{sd.designCode}</span>
+                          <span>{sd.status || 'saved'}</span>
+                        </div>
+                        <h4 className="font-heading font-bold text-sm text-stone-100 mt-1.5">
+                          {sd.customerName || '3D Studio Customer'} {sd.customerPhone ? `• ${sd.customerPhone}` : ''}
+                        </h4>
+                        <div className="text-[11px] text-slate-400 space-y-1 mt-2 leading-relaxed font-sans">
+                          <p><span className="text-slate-300 font-semibold">Category:</span> {sd.projectCategory || 'Custom Building'} • {sd.totalLines || sd.lines?.length || 0} lines</p>
+                          <p><span className="text-slate-300 font-semibold">Measurements:</span> {(sd.totalSqFt || 0).toFixed(1)} sq.ft • {(sd.totalRunningFt || 0).toFixed(1)} r.ft</p>
+                        </div>
+                      </div>
+                      <div className="border-t border-brand-light/30 pt-3 flex justify-between items-center">
+                        <span className="text-brand-gold font-bold font-mono text-sm">
+                          Rs. {(sd.estimatedTotalPKR || 0).toLocaleString()}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (window.confirm(`Delete 3D Studio design ${sd.designCode}?`)) {
+                              await deleteStudio3DDesign(sd.id);
+                              addActivityLog('DESIGN_3D_DELETED', `Deleted 3D Studio design: ${sd.designCode}`);
+                            }
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-red-400 bg-white/5 rounded cursor-pointer"
+                          title="Delete 3D Design"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {savedDesigns.map(d => (
@@ -3172,15 +3238,30 @@ export const AdminPage: React.FC = () => {
                     <span className="text-brand-gold font-bold font-mono text-sm">
                       Rs. {(d.estimatedPrice || d.price || 240000).toLocaleString()}
                     </span>
-                    <span className="text-[10px] px-2 py-0.5 bg-brand-gold/10 border border-brand-gold/30 text-brand-gold font-bold rounded uppercase">
-                      Saved Layout
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] px-2 py-0.5 bg-brand-gold/10 border border-brand-gold/30 text-brand-gold font-bold rounded uppercase">
+                        Saved Layout
+                      </span>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (window.confirm('Delete this saved customer design?')) {
+                            await deleteCustomDesign(d.id);
+                            addActivityLog('CUSTOM_DESIGN_DELETED', `Deleted custom design #${d.id.slice(-6)}`);
+                          }
+                        }}
+                        className="p-1 text-slate-400 hover:text-red-400 bg-white/5 rounded cursor-pointer"
+                        title="Delete Design"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
-              {savedDesigns.length === 0 && (
+              {savedDesigns.length === 0 && studio3DDesigns.length === 0 && (
                 <div className="col-span-3 text-center py-12 text-slate-500 italic">
-                  No customer customized wizard configurations submitted yet.
+                  No customer 3D building scans or custom wizard configurations submitted yet.
                 </div>
               )}
             </div>
@@ -4559,6 +4640,7 @@ export const AdminPage: React.FC = () => {
               <button 
                 type="button"
                 onClick={() => {
+                  setEditingTestimonial(null);
                   setTestimonialForm({ name: '', location: '', rating: 5, text: '', featured: true, published: true });
                   setShowTestimonialModal(true);
                 }}
@@ -4596,6 +4678,25 @@ export const AdminPage: React.FC = () => {
                         </span>
                       </td>
                       <td className="py-3 text-right space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingTestimonial(t);
+                            setTestimonialForm({
+                              name: t.name,
+                              location: t.location,
+                              rating: t.rating,
+                              text: t.text,
+                              featured: t.featured !== false,
+                              published: t.published !== false
+                            });
+                            setShowTestimonialModal(true);
+                          }}
+                          className="p-1 text-slate-400 hover:text-brand-gold inline-flex cursor-pointer"
+                          title="Edit"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                        </button>
                         <button 
                           type="button"
                           onClick={async () => {
@@ -4751,8 +4852,8 @@ export const AdminPage: React.FC = () => {
                         <div className="flex items-center justify-end gap-2">
                           {m.status === 'unread' ? (
                             <button 
-                              onClick={() => {
-                                updateContactMessageStatus(m.id, 'read');
+                              onClick={async () => {
+                                await updateContactMessageStatus(m.id, 'read');
                                 addActivityLog('MESSAGE_READ', `Marked message from ${m.name} as read`);
                               }}
                               className="px-2.5 py-1 bg-brand-gold/10 hover:bg-brand-gold hover:text-brand-dark text-brand-gold border border-brand-gold/40 rounded text-[10px] font-bold transition cursor-pointer"
@@ -4763,9 +4864,9 @@ export const AdminPage: React.FC = () => {
                             <span className="text-[10px] text-slate-500 uppercase font-mono">Resolved</span>
                           )}
                           <button
-                            onClick={() => {
+                            onClick={async () => {
                               if (window.confirm(`Delete message from "${m.name}"?`)) {
-                                deleteContactMessage(m.id);
+                                await deleteContactMessage(m.id);
                                 addActivityLog('MESSAGE_DELETED', `Deleted message from ${m.name}`);
                               }
                             }}
@@ -4797,6 +4898,7 @@ export const AdminPage: React.FC = () => {
             onSubmit={async (e) => {
               e.preventDefault();
               await updateSettings(settingsForm);
+              settingsEditedRef.current = false;
               addActivityLog('SETTINGS_UPDATED', `Updated central company fabrication coordinates & location: ${settingsForm.streetAddress || ''}, ${settingsForm.city || ''}`);
               alert('Website settings & location updated successfully! Public website, map pins, and contact pages have been refreshed.');
             }}
