@@ -149,6 +149,8 @@ interface DataContextType {
   lastSyncError: string | null;
   lastSyncAt: number | null;
   clearSyncError: () => void;
+  getLastSyncError: () => string | null;
+  setBackgroundSyncPaused: (paused: boolean) => void;
   exportDatabase: () => Promise<string>;
 }
 
@@ -237,12 +239,18 @@ function withCurrentPhone(s: WebsiteSettings): WebsiteSettings {
   };
 }
 
+const isDataImageUrl = (val?: string | null): boolean =>
+  typeof val === 'string' && val.startsWith('data:image/');
+
 const buildFabricationItemsFromWip = (wipList: WhatIsYourProjectItem[]): AdminFabricationItem[] => {
   const items: AdminFabricationItem[] = [];
   wipList.forEach((cat) => {
     (cat.subcategories || [])
       .filter((s) => s.active !== false)
       .forEach((sub) => {
+        // Never duplicate large base64 data URLs into pricing_cms_config;
+        // What Is Your Project already stores category/subcategory photography.
+        const rawImg = sub.image || cat.image || '';
         items.push({
           id: sub.id,
           title: sub.title,
@@ -250,12 +258,117 @@ const buildFabricationItemsFromWip = (wipList: WhatIsYourProjectItem[]): AdminFa
           category: cat.category,
           description: sub.description || `Custom fabricated ${sub.title} designs for ${cat.category}.`,
           shopItemQuery: sub.title,
-          image: sub.image || cat.image,
+          image: isDataImageUrl(rawImg) ? '' : rawImg,
         });
       });
   });
   return items;
 };
+
+/**
+ * Losslessly remove duplicate base64 image copies before saving to Supabase / IDB:
+ * 1. If a subcategory's image is identical to its parent category's base64 image,
+ *    store `image: ''` on the subcategory and restore it on read in `normalizeSavedWipItems`.
+ * 2. When `subcategories` exist, do not duplicate the full `designs` array at the top level
+ *    (it is reconstructed on read in `normalizeSavedWipItems`).
+ */
+const compactWipForStorage = (items: WhatIsYourProjectItem[]): WhatIsYourProjectItem[] =>
+  items.map((cat) => {
+    const catImg = cat.image || '';
+    const hasSubs = Array.isArray(cat.subcategories);
+    const compactedSubs = hasSubs
+      ? cat.subcategories!.map((sub) => {
+          const subImg = sub.image || '';
+          const sameBase64AsCat = isDataImageUrl(subImg) && subImg === catImg;
+          return {
+            ...sub,
+            image: sameBase64AsCat ? '' : subImg,
+          };
+        })
+      : undefined;
+
+    const totalDesigns = hasSubs
+      ? compactedSubs!.reduce((acc, sc) => acc + (sc.designs?.length || 0), 0)
+      : (cat.designs?.length || 0);
+
+    return {
+      ...cat,
+      ...(hasSubs ? { subcategories: compactedSubs, designs: [] } : {}),
+      itemsCount: totalDesigns,
+    };
+  });
+
+/**
+ * Deduplicate product images before saving to Supabase so a base64 photo is
+ * never stored 3x inside `images[]`, `frontImage/backImage/...`, and `galleryViews`.
+ * `hydrateProducts` restores every convenience field in memory on read.
+ */
+const compactProductForStorage = (p: Product): Product => {
+  const ordered = [
+    p.frontImage || p.galleryViews?.front || p.images?.[0] || '',
+    p.backImage || p.galleryViews?.back || p.images?.[1] || '',
+    p.leftSideImage || p.galleryViews?.leftSide || p.sideImage || p.galleryViews?.side || p.images?.[2] || '',
+    p.rightSideImage || p.galleryViews?.rightSide || p.detailImage || p.images?.[3] || '',
+    ...(p.images || []).slice(4),
+  ];
+  const dedupedImages: string[] = [];
+  for (const img of ordered) {
+    const clean = (img || '').trim();
+    if (clean && !dedupedImages.includes(clean)) {
+      dedupedImages.push(clean);
+    }
+  }
+  const hasBase64 = dedupedImages.some((u) => isDataImageUrl(u));
+  if (!hasBase64) return { ...p, images: dedupedImages.length ? dedupedImages : p.images };
+
+  const stripIfInImages = (val?: string): string | undefined => {
+    if (!val) return undefined;
+    if (isDataImageUrl(val) && dedupedImages.includes(val)) return undefined;
+    return val;
+  };
+
+  return {
+    ...p,
+    images: dedupedImages,
+    frontImage: stripIfInImages(p.frontImage),
+    backImage: stripIfInImages(p.backImage),
+    leftSideImage: stripIfInImages(p.leftSideImage),
+    rightSideImage: stripIfInImages(p.rightSideImage),
+    sideImage: stripIfInImages(p.sideImage),
+    detailImage: stripIfInImages(p.detailImage),
+    installationImage: stripIfInImages(p.installationImage),
+    galleryViews: undefined,
+  };
+};
+
+const compactProductsForStorage = (list: Product[]): Product[] =>
+  list.map(compactProductForStorage);
+
+const hydrateProduct = (p: Product): Product => {
+  const imgs = Array.isArray(p.images) ? p.images.filter(Boolean) : [];
+  const front = p.frontImage || p.galleryViews?.front || imgs[0] || '';
+  const back = p.backImage || p.galleryViews?.back || imgs[1] || undefined;
+  const left = p.leftSideImage || p.galleryViews?.leftSide || p.sideImage || p.galleryViews?.side || imgs[2] || undefined;
+  const right = p.rightSideImage || p.galleryViews?.rightSide || p.detailImage || imgs[3] || undefined;
+  return {
+    ...p,
+    images: imgs.length > 0 ? imgs : (front ? [front] : []),
+    frontImage: front || undefined,
+    backImage: back,
+    leftSideImage: left,
+    rightSideImage: right,
+    sideImage: p.sideImage || left || right,
+    galleryViews: p.galleryViews || {
+      front: front || undefined,
+      back,
+      leftSide: left,
+      rightSide: right,
+      side: left || right,
+    },
+  };
+};
+
+const hydrateProducts = (list: Product[]): Product[] => list.map(hydrateProduct);
 
 const buildCategoriesFromWip = (
   wipList: WhatIsYourProjectItem[],
@@ -330,13 +443,19 @@ const normalizeSavedWipItems = (saved: WhatIsYourProjectItem[]): WhatIsYourProje
       }
     }
 
+    // Restore parent category image on compacted subcategories in memory
+    const hydratedSubcats = subcats.map((sc) => ({
+      ...sc,
+      image: sc.image || item.image || '',
+    }));
+
     const flatDesigns = hasExplicitSubcats
-      ? subcats.flatMap(sc => sc.designs || [])
-      : (designs.length > 0 ? designs : subcats.flatMap(sc => sc.designs || []));
+      ? hydratedSubcats.flatMap(sc => sc.designs || [])
+      : (designs.length > 0 ? designs : hydratedSubcats.flatMap(sc => sc.designs || []));
 
     return {
       ...item,
-      subcategories: subcats,
+      subcategories: hydratedSubcats,
       designs: flatDesigns,
       itemsCount: flatDesigns.length
     };
@@ -381,7 +500,11 @@ function sanitizePricingConfig(
 
   const fabItems =
     Array.isArray(raw?.fabricationItems)
-      ? raw.fabricationItems.map((f) => ({ ...f, urdu: '' }))
+      ? raw.fabricationItems.map((f) => ({
+          ...f,
+          urdu: '',
+          image: isDataImageUrl(f.image) ? '' : f.image,
+        }))
       : DEFAULT_PRICING_CONFIG.fabricationItems;
 
   return {
@@ -402,7 +525,7 @@ function sanitizePricingConfig(
 const DataContext = createContext<DataContextType | undefined>(undefined);
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [products, setProducts] = useState<Product[]>(() => readLocalCollection('products', SEED_PRODUCTS));
+  const [products, setProducts] = useState<Product[]>(() => hydrateProducts(readLocalCollection('products', SEED_PRODUCTS)));
   const [quotes, setQuotes] = useState<Quote[]>(() => readLocalCollection<Quote>('quotes', []));
   const [orders, setOrders] = useState<Order[]>(() => readLocalCollection<Order>('orders', []));
   const [savedDesigns, setSavedDesigns] = useState<CustomDesign[]>(() =>
@@ -492,8 +615,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastSyncError, setLastSyncError] = useState<string | null>(null);
+  const lastSyncErrorRef = useRef<string | null>(null);
   const [lastSyncAt, setLastSyncAt] = useState<number | null>(null);
-  const clearSyncError = useCallback(() => setLastSyncError(null), []);
+  const clearSyncError = useCallback(() => {
+    lastSyncErrorRef.current = null;
+    setLastSyncError(null);
+  }, []);
+  const getLastSyncError = useCallback(() => lastSyncErrorRef.current, []);
+  const syncPausedRef = useRef<boolean>(false);
+  const lastFocusSyncAtRef = useRef<number>(0);
+  const setBackgroundSyncPaused = useCallback((paused: boolean) => {
+    syncPausedRef.current = paused;
+  }, []);
   const lastSyncedAtRef = useRef<Record<string, number>>({});
   const cloudHydratedKeysRef = useRef<Set<string>>(new Set());
   const broadcastChannelRef = useRef<BroadcastChannel | null>(null);
@@ -578,8 +711,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Never overwrite data already hydrated from Supabase during this mount.
       if (!cloudHydratedKeysRef.current.has('products')) {
         if (cachedProducts.length > 0) {
-          productsRef.current = cachedProducts;
-          setProducts(cachedProducts);
+          const hydrated = hydrateProducts(cachedProducts);
+          productsRef.current = hydrated;
+          setProducts(hydrated);
           markIdbSnapshot('products');
         } else if (hasIdbSnapshot('products') || isLocalDirty('products')) {
           productsRef.current = [];
@@ -732,6 +866,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Apply one section received from Supabase (or BroadcastChannel) into React
   // state + silent local cache. NEVER triggers a remote push back to Supabase.
   const applyRemoteKey = useCallback((key: string, data: any, serverUpdatedAt?: number, force = false) => {
+    if (!force && syncPausedRef.current) return;
     if (isKeyPushInFlight(key) || hasPendingRetry(key)) return;
     if (!force && serverUpdatedAt && (lastSyncedAtRef.current[key] || 0) >= serverUpdatedAt) return;
     cloudHydratedKeysRef.current.add(key);
@@ -766,10 +901,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       case 'products': {
         if (Array.isArray(data)) {
-          const list = data as Product[];
+          const list = hydrateProducts(data as Product[]);
           productsRef.current = list;
           setProducts(list);
-          writeLocalCollection('products', list);
+          writeLocalCollection('products', compactProductsForStorage(list));
           void dbService.saveProducts(list).catch(() => {});
           markIdbSnapshot('products');
           markLocalSynced('products');
@@ -972,11 +1107,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         lastSyncedAtRef.current[key] = res.updatedAt;
       }
       setLastSyncAt(res.updatedAt || Date.now());
+      lastSyncErrorRef.current = null;
       setLastSyncError(null);
       setIsOnline(true);
       return true;
     }
-    setLastSyncError(res.error || `Could not save "${key}" to Supabase database.`);
+    const errMsg = res.error || `Could not save "${key}" to Supabase database.`;
+    lastSyncErrorRef.current = errMsg;
+    setLastSyncError(errMsg);
     return false;
   }, []);
 
@@ -984,9 +1122,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Uses lightweight metadata (~1 KB) first, then staged parallel pulls so
   // fast storefront keys render in <300ms while heavy keys load right behind.
   const syncWithSupabase = useCallback(async (forceAll = false) => {
+    if (!forceAll && syncPausedRef.current) return;
     if (isCheckingRef.current) return;
     isCheckingRef.current = true;
-    setIsSyncing(true);
+    let showedSyncing = false;
+    if (forceAll) {
+      showedSyncing = true;
+      setIsSyncing(true);
+    }
     try {
       // Flush any offline admin edits that previously failed to upload
       const retried = await flushPendingRetries();
@@ -1014,6 +1157,13 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
 
       if (keysToFetch.length === 0) return;
+
+      // Only toggle isSyncing state when actual data is being fetched, so idle
+      // 5-second metadata checks cause ZERO React re-renders on Admin pages.
+      if (!showedSyncing) {
+        showedSyncing = true;
+        setIsSyncing(true);
+      }
 
       const fastKeys = keysToFetch.filter((k) => !HEAVY_CLOUD_KEYS.has(k));
       const heavyKeys = keysToFetch.filter((k) => HEAVY_CLOUD_KEYS.has(k));
@@ -1046,7 +1196,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setIsOnline(false);
     } finally {
       isCheckingRef.current = false;
-      setIsSyncing(false);
+      if (showedSyncing) {
+        setIsSyncing(false);
+      }
     }
   }, [applyRemoteKey]);
 
@@ -1125,24 +1277,40 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch {}
     }
 
-    // 4. Lightweight 5-second metadata poll (~1 KB) while tab is visible so
+    // 4. Lightweight metadata poll (~1 KB) while tab is visible so
     // live admin changes appear in EVERY public browser/device even without
-    // manual refresh or Supabase Realtime replication.
+    // manual refresh or Supabase Realtime replication. Skipped while an admin
+    // modal is open so editing is never interrupted.
     const pollTimer = setInterval(() => {
-      if (active && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (
+        active &&
+        !syncPausedRef.current &&
+        typeof document !== 'undefined' &&
+        document.visibilityState === 'visible'
+      ) {
         void syncWithSupabase(false);
       }
-    }, 5000);
+    }, 8000);
 
     const handleOnline = () => {
       setIsOnline(true);
-      void syncWithSupabase(false);
+      if (!syncPausedRef.current) void syncWithSupabase(false);
     };
     const handleOffline = () => setIsOnline(false);
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') void syncWithSupabase(false);
+      if (document.visibilityState === 'visible' && !syncPausedRef.current) {
+        const now = Date.now();
+        if (now - lastFocusSyncAtRef.current >= 15000) {
+          lastFocusSyncAtRef.current = now;
+          void syncWithSupabase(false);
+        }
+      }
     };
     const handleFocus = () => {
+      if (syncPausedRef.current) return;
+      const now = Date.now();
+      if (now - lastFocusSyncAtRef.current < 15000) return;
+      lastFocusSyncAtRef.current = now;
       void syncWithSupabase(false);
     };
 
@@ -1400,35 +1568,39 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updated = [newProd, ...productsRef.current];
     productsRef.current = updated;
     setProducts(updated);
-    writeLocalCollection('products', updated);
+    const compact = compactProductsForStorage(updated);
+    writeLocalCollection('products', compact);
     await dbService.saveProduct(newProd);
     markIdbSnapshot('products');
     markLocalChange('products');
-    await commitRemoteKey('products', updated);
+    await commitRemoteKey('products', compact);
     await updateStats();
     return newProd;
   };
 
   const updateProduct = async (product: Product) => {
-    const updated = productsRef.current.map((p) => (p.id === product.id ? product : p));
+    const hydrated = hydrateProduct(product);
+    const updated = productsRef.current.map((p) => (p.id === hydrated.id ? hydrated : p));
     productsRef.current = updated;
     setProducts(updated);
-    writeLocalCollection('products', updated);
-    await dbService.saveProduct(product);
+    const compact = compactProductsForStorage(updated);
+    writeLocalCollection('products', compact);
+    await dbService.saveProduct(hydrated);
     markIdbSnapshot('products');
     markLocalChange('products');
-    await commitRemoteKey('products', updated);
+    await commitRemoteKey('products', compact);
   };
 
   const deleteProduct = async (id: string) => {
     const updated = productsRef.current.filter((p) => p.id !== id);
     productsRef.current = updated;
     setProducts(updated);
-    writeLocalCollection('products', updated);
+    const compact = compactProductsForStorage(updated);
+    writeLocalCollection('products', compact);
     await dbService.deleteProduct(id);
     markIdbSnapshot('products');
     markLocalChange('products');
-    await commitRemoteKey('products', updated);
+    await commitRemoteKey('products', compact);
     await updateStats();
   };
 
@@ -1768,37 +1940,32 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     updated: WhatIsYourProjectItem[],
     syncFabricationItems = true
   ): Promise<void> => {
-    whatIsYourProjectRef.current = updated;
-    setWhatIsYourProject(updated);
-    const writes: Promise<unknown>[] = [
-      saveLocalCollection('what_is_your_project', updated),
-      commitRemoteKey('what_is_your_project', updated),
-    ];
+    const hydrated = normalizeSavedWipItems(updated);
+    const compacted = compactWipForStorage(hydrated);
+    whatIsYourProjectRef.current = hydrated;
+    setWhatIsYourProject(hydrated);
+
+    await saveLocalCollection('what_is_your_project', compacted);
+    await commitRemoteKey('what_is_your_project', compacted);
 
     if (syncFabricationItems) {
-      const nextFabItems = buildFabricationItemsFromWip(updated);
-      const nextConfig: AdminPricingAndCmsConfig = {
+      const nextFabItems = buildFabricationItemsFromWip(hydrated);
+      const nextConfig: AdminPricingAndCmsConfig = sanitizePricingConfig({
         ...pricingConfigRef.current,
         fabricationItems: nextFabItems,
-      };
+      });
       pricingConfigRef.current = nextConfig;
       setPricingConfig(nextConfig);
-      writes.push(
-        saveLocalObject('pricing_cms_config', nextConfig),
-        commitRemoteKey('pricing_cms_config', nextConfig)
-      );
+      await saveLocalObject('pricing_cms_config', nextConfig);
+      await commitRemoteKey('pricing_cms_config', nextConfig);
 
       // Keep public categories (MegaMenu, Header, /categories, Shop filter) in sync with What Is Your Project
-      const syncedCategories = buildCategoriesFromWip(updated, categoriesRef.current);
+      const syncedCategories = buildCategoriesFromWip(hydrated, categoriesRef.current);
       categoriesRef.current = syncedCategories;
       setCategories(syncedCategories);
-      writes.push(
-        saveLocalCollection('categories', syncedCategories),
-        commitRemoteKey('categories', syncedCategories)
-      );
+      await saveLocalCollection('categories', syncedCategories);
+      await commitRemoteKey('categories', syncedCategories);
     }
-
-    await Promise.all(writes);
   };
 
   const replaceWhatIsYourProject = async (items: WhatIsYourProjectItem[]): Promise<void> => {
@@ -2151,6 +2318,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       lastSyncError,
       lastSyncAt,
       clearSyncError,
+      getLastSyncError,
+      setBackgroundSyncPaused,
       exportDatabase
     }}>
       {children}

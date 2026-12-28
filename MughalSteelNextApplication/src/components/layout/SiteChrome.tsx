@@ -40,6 +40,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
   const showAnnouncement = showNav && settings?.showEmergencyBanner && settings?.emergencyBannerText;
 
   useEffect(() => {
+    if (isAdminPage || isAuthPage) return;
     scheduleIdlePrefetch();
     const cleanupObserver = initEasySlideInObserver();
     const cleanupMotion = initLuxuryMotionEngine();
@@ -47,7 +48,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
       cleanupObserver();
       cleanupMotion();
     };
-  }, [pathname]);
+  }, [pathname, isAdminPage, isAuthPage]);
 
   return (
     <div
@@ -70,7 +71,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
       {showNav && <CartDrawer />}
 
       <main className={`flex-grow ${isHomePage ? 'page-is-home-main' : 'page-is-other-main'}`}>
-        <div key={pathname} className="msf-page-transition">
+        <div key={pathname} className={isAdminPage ? '' : 'msf-page-transition'}>
           {children}
         </div>
       </main>

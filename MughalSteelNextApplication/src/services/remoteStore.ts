@@ -35,6 +35,7 @@ export const HEAVY_CLOUD_KEYS = new Set([
   'services',
   'what_is_your_project',
   'products',
+  'categories',
   'pricing_cms_config',
   'activity_logs',
 ]);
@@ -182,43 +183,72 @@ export async function pullRemoteState(): Promise<CloudSnapshot | null> {
   return snapshot;
 }
 
+function formatSupabaseError(key: string, error: any): string {
+  const code = String(error?.code || '');
+  const msg = String(error?.message || error || '');
+  if (code === '57014' || /statement timeout/i.test(msg)) {
+    return `Supabase timeout while saving "${key}" (payload too large or slow connection). Try smaller photos or retry.`;
+  }
+  if (code === '42P01') {
+    return `Supabase table "app_state" is missing. Run schema.sql in Supabase SQL Editor.`;
+  }
+  if (/failed to fetch|networkerror|load failed|fetch/i.test(msg)) {
+    return `Network error while syncing "${key}" to Supabase. Changes are saved locally and will auto-retry.`;
+  }
+  return msg || `Failed to save "${key}" to Supabase`;
+}
+
 /**
  * Explicitly write one section to Supabase immediately.
+ * Automatically retries transient network/timeout failures up to 2 times
+ * before returning an error so admin edits do not fail on momentary hiccups.
  * Only call this from real user/admin mutations — never from passive mount effects.
  */
 export async function pushRemoteState(key: string, data: any): Promise<PushResult> {
-  if (!isSupabaseConfigured) return { ok: false };
+  if (!isSupabaseConfigured) return { ok: false, error: 'Supabase is not configured.' };
 
   inFlightCounts.set(key, (inFlightCounts.get(key) || 0) + 1);
   // Keep latest payload queued until Supabase confirms
   pendingRetries.set(key, data);
 
   try {
-    const nowIso = new Date().toISOString();
-    const { data: savedRow, error } = await supabase
-      .from('app_state')
-      .upsert({ key, data, updated_at: nowIso }, { onConflict: 'key' })
-      .select('updated_at')
-      .maybeSingle();
+    let lastError: any = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, 700 * attempt));
+      }
+      try {
+        const nowIso = new Date().toISOString();
+        const { data: savedRow, error } = await supabase
+          .from('app_state')
+          .upsert({ key, data, updated_at: nowIso }, { onConflict: 'key' })
+          .select('updated_at')
+          .maybeSingle();
 
-    if (error) {
-      reportError(`write:${key}`, error);
-      return { ok: false, error: error.message || `Failed to save ${key} to Supabase` };
+        if (!error) {
+          // Only clear pending retry if no newer write replaced the payload while in-flight
+          if (pendingRetries.get(key) === data) {
+            pendingRetries.delete(key);
+          }
+
+          const updatedAt = savedRow?.updated_at
+            ? Date.parse(savedRow.updated_at) || Date.parse(nowIso)
+            : Date.parse(nowIso);
+
+          return { ok: true, updatedAt };
+        }
+
+        lastError = error;
+        const code = String(error.code || '');
+        // Do not retry permanent schema/permission errors
+        if (code === '42P01' || code === '42501') break;
+      } catch (err: any) {
+        lastError = err;
+      }
     }
 
-    // Only clear pending retry if no newer write replaced the payload while in-flight
-    if (pendingRetries.get(key) === data) {
-      pendingRetries.delete(key);
-    }
-
-    const updatedAt = savedRow?.updated_at
-      ? Date.parse(savedRow.updated_at) || Date.parse(nowIso)
-      : Date.parse(nowIso);
-
-    return { ok: true, updatedAt };
-  } catch (error: any) {
-    reportError(`write:${key}`, error);
-    return { ok: false, error: error?.message || `Network error saving ${key} to Supabase` };
+    reportError(`write:${key}`, lastError);
+    return { ok: false, error: formatSupabaseError(key, lastError) };
   } finally {
     const next = Math.max(0, (inFlightCounts.get(key) || 1) - 1);
     if (next === 0) inFlightCounts.delete(key);

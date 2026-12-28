@@ -20,13 +20,20 @@ export const AdminPricingCmsPanel: React.FC = () => {
     deleteProduct,
   } = useData();
 
-  const [draft, setDraft] = useState<AdminPricingAndCmsConfig>(pricingConfig);
+  const [draft, setDraftState] = useState<AdminPricingAndCmsConfig>(pricingConfig);
+  const draftDirtyRef = React.useRef(false);
+  const setDraft: React.Dispatch<React.SetStateAction<AdminPricingAndCmsConfig>> = (updater) => {
+    draftDirtyRef.current = true;
+    setDraftState(updater);
+  };
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [newCoating, setNewCoating] = useState('');
   const [prodQuery, setProdQuery] = useState('');
 
   useEffect(() => {
-    setDraft(pricingConfig);
+    if (!draftDirtyRef.current) {
+      setDraftState(pricingConfig);
+    }
   }, [pricingConfig]);
 
   const notify = (msg: string) => {
@@ -93,6 +100,7 @@ export const AdminPricingCmsPanel: React.FC = () => {
       };
     });
     await replaceWhatIsYourProject(nextWip);
+    draftDirtyRef.current = false;
 
     notify('All pricing rules, material tiers, fabrication items, 3D materials, and website texts saved live!');
   };

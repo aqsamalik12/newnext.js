@@ -18,7 +18,7 @@ import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
 import { getGoogleMapsEmbedUrl, getGoogleMapsDirectionsUrl } from '../utils/mapsHelper';
 import { MATERIAL_SPEC_TIERS } from '../utils/bilingualCatalog';
 
-const compressAdminImageFile = (file: File, maxWidth = 1200, quality = 0.8): Promise<string> =>
+const compressAdminImageFile = (file: File, maxWidth = 960, quality = 0.72): Promise<string> =>
   new Promise((resolve, reject) => {
     if (!file.type.startsWith('image/')) {
       reject(new Error('Please choose a valid image file.'));
@@ -47,7 +47,11 @@ const compressAdminImageFile = (file: File, maxWidth = 1200, quality = 0.8): Pro
             return;
           }
           ctx.drawImage(img, 0, 0, targetW, targetH);
-          const compressed = canvas.toDataURL('image/jpeg', quality);
+          let compressed = canvas.toDataURL('image/jpeg', quality);
+          // Keep individual uploaded images compact (<140 KB) so Supabase sync stays instant
+          if (compressed.length > 140_000) {
+            compressed = canvas.toDataURL('image/jpeg', 0.56);
+          }
           resolve(compressed || rawDataUrl);
         } catch {
           resolve(rawDataUrl);
@@ -58,6 +62,20 @@ const compressAdminImageFile = (file: File, maxWidth = 1200, quality = 0.8): Pro
     };
     reader.readAsDataURL(file);
   });
+
+/**
+ * Prevent pressing Enter inside an input/select from accidentally submitting
+ * and closing a half-filled Admin modal form. Textareas still allow Enter.
+ */
+const preventEnterSubmit = (e: React.KeyboardEvent<HTMLFormElement>) => {
+  if (e.key !== 'Enter') return;
+  const target = e.target as HTMLElement | null;
+  if (!target) return;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT') {
+    e.preventDefault();
+  }
+};
 
 const readImageAsDataUrl = (file: File, maxKb = 350): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -140,7 +158,7 @@ export const AdminPage: React.FC = () => {
     contactMessages, updateContactMessageStatus, deleteContactMessage,
     activityLogs, addActivityLog,
     fetchQuotes, fetchOrders, fetchContactMessages,
-    isOnline, isSyncing, lastSyncError, lastSyncAt, clearSyncError, refreshFromApi
+    isOnline, isSyncing, lastSyncError, lastSyncAt, clearSyncError, getLastSyncError, setBackgroundSyncPaused, refreshFromApi
   } = useData();
 
   const handleLogout = () => {
@@ -584,6 +602,32 @@ export const AdminPage: React.FC = () => {
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
   const [viewingCustomer, setViewingCustomer] = useState<any | null>(null);
 
+  // Pause background Supabase polling/focus-sync while ANY modal is open so
+  // nothing can interrupt, re-render, or reset half-filled admin forms.
+  const isAnyModalOpen =
+    showProductModal ||
+    showCategoryModal ||
+    showProjectModal ||
+    showServiceModal ||
+    showTestimonialModal ||
+    showBlogModal ||
+    showTeamModal ||
+    showShowcaseModal ||
+    showWipModal ||
+    showSubcategoryModal ||
+    showDesignModal ||
+    Boolean(viewingQuote) ||
+    Boolean(viewingOrder) ||
+    Boolean(viewingCustomer);
+
+  useEffect(() => {
+    setBackgroundSyncPaused(isAnyModalOpen);
+    return () => setBackgroundSyncPaused(false);
+  }, [isAnyModalOpen, setBackgroundSyncPaused]);
+
+  const [isSavingModal, setIsSavingModal] = useState(false);
+  const [modalSaveError, setModalSaveError] = useState<string | null>(null);
+
   // Quote Edit states
   const [editingQuoteId, setEditingQuoteId] = useState<string | null>(null);
   const [quoteStatusInput, setQuoteStatusInput] = useState<any>('Pending');
@@ -674,7 +718,7 @@ export const AdminPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    void compressAdminImageFile(file, 1200, 0.78)
+    void compressAdminImageFile(file)
       .then((dataUrl) => {
         if (dataUrl) {
           setProductForm(prev => ({
@@ -697,7 +741,7 @@ export const AdminPage: React.FC = () => {
 
     Array.from(files).slice(0, 4).forEach((file, index) => {
       const targetField = targetFields[index];
-      void compressAdminImageFile(file, 1200, 0.78)
+      void compressAdminImageFile(file)
         .then((dataUrl) => {
           if (dataUrl) {
             setProductForm(prev => ({
@@ -808,12 +852,18 @@ export const AdminPage: React.FC = () => {
             ? `sub-${catNorm.replace(/[^a-z0-9]+/g, '-')}-${titleNorm.replace(/[^a-z0-9]+/g, '-')}-${Date.now().toString(36)}`
             : it.id || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
+        const rawSubImg = it.image || matched?.image || '';
+        const keepSubImg =
+          rawSubImg && !(rawSubImg.startsWith('data:image/') && rawSubImg === wip.image)
+            ? rawSubImg
+            : '';
+
         nextSubs.push({
           id: nextId,
           title: it.title,
           slug: it.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
           description: it.description || matched?.description || `Custom fabricated ${it.title} designs for ${wip.category}.`,
-          image: it.image || matched?.image || wip.image || FALLBACK_IMAGE_URL,
+          image: keepSubImg,
           displayOrder: nextSubs.length + 1,
           active: true,
           designs: matched?.designs || [],
@@ -996,72 +1046,90 @@ export const AdminPage: React.FC = () => {
       newArrival: true
     };
 
-    if (editingProduct) {
-      await updateProduct({ ...editingProduct, ...payload });
-      addActivityLog('PRODUCT_UPDATED', `Updated product: ${payload.name} (${payload.productCode})`);
-    } else {
-      await addProduct(payload);
-      addActivityLog('PRODUCT_CREATED', `Added new catalog product: ${payload.name} (${payload.productCode})`);
-    }
-
-    // Ensure the chosen item exists as a subcategory inside the selected "What Is Your Project" category
-    const targetWip = whatIsYourProject.find(
-      (w) => w.category.toLowerCase().trim() === (productForm.category || '').toLowerCase().trim()
-    );
-    if (targetWip && itemName) {
-      const existingSubs = targetWip.subcategories || [];
-      const hasSub = existingSubs.some(
-        (s) => s.title.toLowerCase().trim() === itemName.toLowerCase().trim()
-      );
-      if (!hasSub) {
-        const newSub: ProjectSubcategoryItem = {
-          id: `sub-${Date.now()}`,
-          title: itemName,
-          slug: itemName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
-          description: `Custom fabricated ${itemName} designs for ${targetWip.category}.`,
-          image: payload.frontImage || targetWip.image || FALLBACK_IMAGE_URL,
-          displayOrder: existingSubs.length + 1,
-          active: true,
-          designs: []
-        };
-        await updateWhatIsYourProjectItem({
-          ...targetWip,
-          subcategories: [...existingSubs, newSub],
-          updatedAt: new Date().toISOString()
-        });
+    if (isSavingModal) return;
+    setModalSaveError(null);
+    setIsSavingModal(true);
+    try {
+      if (editingProduct) {
+        await updateProduct({ ...editingProduct, ...payload });
+        addActivityLog('PRODUCT_UPDATED', `Updated product: ${payload.name} (${payload.productCode})`);
+      } else {
+        await addProduct(payload);
+        addActivityLog('PRODUCT_CREATED', `Added new catalog product: ${payload.name} (${payload.productCode})`);
       }
-    }
 
-    setShowProductModal(false);
+      // Ensure the chosen item exists as a subcategory inside the selected "What Is Your Project" category
+      const targetWip = whatIsYourProject.find(
+        (w) => w.category.toLowerCase().trim() === (productForm.category || '').toLowerCase().trim()
+      );
+      if (targetWip && itemName) {
+        const existingSubs = targetWip.subcategories || [];
+        const hasSub = existingSubs.some(
+          (s) => s.title.toLowerCase().trim() === itemName.toLowerCase().trim()
+        );
+        if (!hasSub) {
+          const newSub: ProjectSubcategoryItem = {
+            id: `sub-${Date.now()}`,
+            title: itemName,
+            slug: itemName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
+            description: `Custom fabricated ${itemName} designs for ${targetWip.category}.`,
+            image: '',
+            displayOrder: existingSubs.length + 1,
+            active: true,
+            designs: []
+          };
+          await updateWhatIsYourProjectItem({
+            ...targetWip,
+            subcategories: [...existingSubs, newSub],
+            updatedAt: new Date().toISOString()
+          });
+        }
+      }
+
+      setShowProductModal(false);
+    } catch (err: any) {
+      setModalSaveError(err?.message || getLastSyncError() || 'Failed to save product. Please try again.');
+    } finally {
+      setIsSavingModal(false);
+    }
   };
 
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
-    const items = categoryForm.itemsString.split(',').map(s => s.trim()).filter(Boolean);
-    if (editingCategory) {
-      await updateCategory({
-        ...editingCategory,
-        name: categoryForm.name as any,
-        slug: categoryForm.slug,
-        tagline: categoryForm.tagline,
-        description: categoryForm.description,
-        heroImage: categoryForm.heroImage,
-        items: items as any
-      });
-      addActivityLog('CATEGORY_UPDATED', `Updated category: ${categoryForm.name}`);
-    } else {
-      await addCategory({
-        name: categoryForm.name as any,
-        slug: categoryForm.slug || categoryForm.name.toLowerCase().replace(/\s+/g, '-'),
-        tagline: categoryForm.tagline,
-        description: categoryForm.description,
-        heroImage: categoryForm.heroImage,
-        items: items as any,
-        popularProducts: []
-      });
-      addActivityLog('CATEGORY_CREATED', `Created new category: ${categoryForm.name}`);
+    if (isSavingModal) return;
+    setModalSaveError(null);
+    setIsSavingModal(true);
+    try {
+      const items = categoryForm.itemsString.split(',').map(s => s.trim()).filter(Boolean);
+      if (editingCategory) {
+        await updateCategory({
+          ...editingCategory,
+          name: categoryForm.name as any,
+          slug: categoryForm.slug,
+          tagline: categoryForm.tagline,
+          description: categoryForm.description,
+          heroImage: categoryForm.heroImage,
+          items: items as any
+        });
+        addActivityLog('CATEGORY_UPDATED', `Updated category: ${categoryForm.name}`);
+      } else {
+        await addCategory({
+          name: categoryForm.name as any,
+          slug: categoryForm.slug || categoryForm.name.toLowerCase().replace(/\s+/g, '-'),
+          tagline: categoryForm.tagline,
+          description: categoryForm.description,
+          heroImage: categoryForm.heroImage,
+          items: items as any,
+          popularProducts: []
+        });
+        addActivityLog('CATEGORY_CREATED', `Created new category: ${categoryForm.name}`);
+      }
+      setShowCategoryModal(false);
+    } catch (err: any) {
+      setModalSaveError(err?.message || getLastSyncError() || 'Failed to save category. Please try again.');
+    } finally {
+      setIsSavingModal(false);
     }
-    setShowCategoryModal(false);
   };
 
   const handleDeleteCategory = async (id: string) => {
@@ -1080,7 +1148,7 @@ export const AdminPage: React.FC = () => {
 
     setIsUploadingImage(true);
     try {
-      const dataUrl = await compressAdminImageFile(file, 1200, 0.78);
+      const dataUrl = await compressAdminImageFile(file);
       if (dataUrl) {
         if (index !== undefined) {
           setProjectForm(prev => {
@@ -1144,17 +1212,26 @@ export const AdminPage: React.FC = () => {
       deliverables
     };
 
-    if (editingProject) {
-      await updateProject({
-        ...editingProject,
-        ...projectPayload
-      });
-      addActivityLog('PORTFOLIO_UPDATED', `Updated portfolio project: ${projectForm.title}`);
-    } else {
-      await addProject(projectPayload);
-      addActivityLog('PORTFOLIO_CREATED', `Added new portfolio project: ${projectForm.title}`);
+    if (isSavingModal) return;
+    setModalSaveError(null);
+    setIsSavingModal(true);
+    try {
+      if (editingProject) {
+        await updateProject({
+          ...editingProject,
+          ...projectPayload
+        });
+        addActivityLog('PORTFOLIO_UPDATED', `Updated portfolio project: ${projectForm.title}`);
+      } else {
+        await addProject(projectPayload);
+        addActivityLog('PORTFOLIO_CREATED', `Added new portfolio project: ${projectForm.title}`);
+      }
+      setShowProjectModal(false);
+    } catch (err: any) {
+      setModalSaveError(err?.message || getLastSyncError() || 'Failed to save portfolio project.');
+    } finally {
+      setIsSavingModal(false);
     }
-    setShowProjectModal(false);
   };
 
   const handleDeleteProject = async (id: string) => {
@@ -1516,7 +1593,8 @@ export const AdminPage: React.FC = () => {
         title: itemTitle,
         slug: itemTitle.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, ''),
         description: `Custom fabricated ${itemTitle} designs.`,
-        image: wipForm.image || editingWipItem?.image || FALLBACK_IMAGE_URL,
+        // Leave empty so subcategories inherit parent category image without duplicating base64 in Supabase
+        image: '',
         displayOrder: idx + 1,
         active: true,
         designs: [],
@@ -1526,45 +1604,54 @@ export const AdminPage: React.FC = () => {
     const cleanTitle = (wipForm.title || wipForm.category || 'New Project Category').trim();
     const cleanShortDesc = (wipForm.description || wipForm.tagline || '').trim();
 
-    if (editingWipItem) {
-      const nextDesigns = syncedSubcategories.flatMap((s) => s.designs || []);
-      await updateWhatIsYourProjectItem({
-        ...editingWipItem,
-        ...wipForm,
-        category: cleanTitle,
-        title: cleanTitle,
-        tagline: cleanShortDesc,
-        description: cleanShortDesc,
-        itemsCount: nextDesigns.length,
-        primaryItem: parsedItems[0] || '',
-        deliverables: parsedItems,
-        subcategories: syncedSubcategories,
-        designs: nextDesigns,
-        updatedAt: new Date().toISOString()
-      });
-      addActivityLog('WIP_UPDATED', `Updated What Is Your Project: ${cleanTitle}`);
-    } else {
-      const newItem: WhatIsYourProjectItem = {
-        id: `wip-${Date.now()}`,
-        category: cleanTitle,
-        title: cleanTitle,
-        tagline: cleanShortDesc,
-        description: cleanShortDesc,
-        image: wipForm.image || FALLBACK_IMAGE_URL,
-        itemsCount: 0,
-        primaryItem: parsedItems[0] || '',
-        deliverables: parsedItems,
-        subcategories: syncedSubcategories,
-        designs: [],
-        status: 'completed',
-        statusLabel: 'Fabricated & Installed',
-        updatedAt: new Date().toISOString()
-      };
-      await addWhatIsYourProjectItem(newItem);
-      addActivityLog('WIP_CREATED', `Added new project to What Is Your Project: ${newItem.category}`);
+    if (isSavingModal) return;
+    setModalSaveError(null);
+    setIsSavingModal(true);
+    try {
+      if (editingWipItem) {
+        const nextDesigns = syncedSubcategories.flatMap((s) => s.designs || []);
+        await updateWhatIsYourProjectItem({
+          ...editingWipItem,
+          ...wipForm,
+          category: cleanTitle,
+          title: cleanTitle,
+          tagline: cleanShortDesc,
+          description: cleanShortDesc,
+          itemsCount: nextDesigns.length,
+          primaryItem: parsedItems[0] || '',
+          deliverables: parsedItems,
+          subcategories: syncedSubcategories,
+          designs: nextDesigns,
+          updatedAt: new Date().toISOString()
+        });
+        addActivityLog('WIP_UPDATED', `Updated What Is Your Project: ${cleanTitle}`);
+      } else {
+        const newItem: WhatIsYourProjectItem = {
+          id: `wip-${Date.now()}`,
+          category: cleanTitle,
+          title: cleanTitle,
+          tagline: cleanShortDesc,
+          description: cleanShortDesc,
+          image: wipForm.image || FALLBACK_IMAGE_URL,
+          itemsCount: 0,
+          primaryItem: parsedItems[0] || '',
+          deliverables: parsedItems,
+          subcategories: syncedSubcategories,
+          designs: [],
+          status: 'completed',
+          statusLabel: 'Fabricated & Installed',
+          updatedAt: new Date().toISOString()
+        };
+        await addWhatIsYourProjectItem(newItem);
+        addActivityLog('WIP_CREATED', `Added new project to What Is Your Project: ${newItem.category}`);
+      }
+      setShowWipModal(false);
+      setEditingWipItem(null);
+    } catch (err: any) {
+      setModalSaveError(err?.message || getLastSyncError() || 'Failed to save project category.');
+    } finally {
+      setIsSavingModal(false);
     }
-    setShowWipModal(false);
-    setEditingWipItem(null);
   };
 
   const handleDeleteWip = async (item: WhatIsYourProjectItem) => {
@@ -1576,7 +1663,7 @@ export const AdminPage: React.FC = () => {
 
   const handleWipImageUpload = async (item: WhatIsYourProjectItem, file: File) => {
     try {
-      const dataUrl = await compressAdminImageFile(file, 1200, 0.78);
+      const dataUrl = await compressAdminImageFile(file);
       if (dataUrl) {
         await updateWhatIsYourProjectItem({
           ...item,
@@ -1690,7 +1777,7 @@ export const AdminPage: React.FC = () => {
   const handleSubcategoryImageUpload = async (subcat: ProjectSubcategoryItem, file: File) => {
     if (!managingDesignsCategory) return;
     try {
-      const dataUrl = await compressAdminImageFile(file, 1200, 0.78);
+      const dataUrl = await compressAdminImageFile(file);
       if (dataUrl) {
         await updateSubcategory(managingDesignsCategory.id, {
           ...subcat,
@@ -1829,7 +1916,7 @@ export const AdminPage: React.FC = () => {
   };
 
   const handleDesignImageUpload = (file: File) => {
-    void compressAdminImageFile(file, 1200, 0.78)
+    void compressAdminImageFile(file)
       .then((dataUrl) => {
         if (dataUrl) {
           setDesignForm(prev => ({ ...prev, image: dataUrl }));
@@ -1850,7 +1937,7 @@ export const AdminPage: React.FC = () => {
   if (!isAdmin) return null;
 
   return (
-    <div className="bg-brand-dark min-h-screen text-stone-200 font-sans flex">
+    <div data-msf-no-motion="true" className="bg-brand-dark min-h-screen text-stone-200 font-sans flex">
       
       {/* ------------------------------------------------------------- */}
       {/* SIDEBAR NAVIGATION (MODERN, PROFESSIONAL SEQUENCE) */}
@@ -4031,7 +4118,7 @@ export const AdminPage: React.FC = () => {
                                     const file = e.target.files?.[0];
                                     if (file && managingDesignsCategory) {
                                       try {
-                                        const dataUrl = await compressAdminImageFile(file, 1200, 0.78);
+                                        const dataUrl = await compressAdminImageFile(file);
                                         if (dataUrl) {
                                           await updateProjectDesign(managingDesignsCategory.id, {
                                             ...design,
@@ -4242,7 +4329,7 @@ export const AdminPage: React.FC = () => {
                             {/* Subcategory Image Box */}
                             <div className="h-40 relative overflow-hidden bg-black group/img">
                               <img
-                                src={subcat.image || FALLBACK_IMAGE_URL}
+                                src={subcat.image || managingDesignsCategory.image || FALLBACK_IMAGE_URL}
                                 alt={subcat.title}
                                 onError={handleImageError}
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
@@ -4895,6 +4982,7 @@ export const AdminPage: React.FC = () => {
         {/* ------------------------------------------------------------- */}
         {activeTab === 'settings' && settingsForm && (
           <form 
+            onKeyDown={preventEnterSubmit}
             onSubmit={async (e) => {
               e.preventDefault();
               await updateSettings(settingsForm);
@@ -5698,18 +5786,24 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: PRODUCT ADD / EDIT */}
       {/* ------------------------------------------------------------- */}
       {showProductModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto p-6 space-y-5 shadow-2xl animate-fade-in">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold">
                 {editingProduct ? 'Edit Catalog Product' : 'Add New Catalog Product'}
               </h3>
-              <button onClick={() => setShowProductModal(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setShowProductModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveProduct} className="space-y-4 text-xs">
+            {modalSaveError && (
+              <div className="px-3 py-2 rounded-lg bg-red-950/70 border border-red-500/60 text-red-200 text-xs">
+                {modalSaveError}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveProduct} onKeyDown={preventEnterSubmit} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Product Name</label>
@@ -6254,9 +6348,10 @@ export const AdminPage: React.FC = () => {
                 </button>
                 <button 
                   type="submit"
-                  className="px-5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider hover:brightness-110 shadow cursor-pointer"
+                  disabled={isSavingModal}
+                  className="px-5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider hover:brightness-110 shadow disabled:opacity-60 cursor-pointer"
                 >
-                  Save Product
+                  {isSavingModal ? 'Saving to Supabase...' : 'Save Product'}
                 </button>
               </div>
             </form>
@@ -6268,18 +6363,18 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: CATEGORY ADD / EDIT */}
       {/* ------------------------------------------------------------- */}
       {showCategoryModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-fade-in">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold">
                 {editingCategory ? 'Edit Category' : 'Add Category'}
               </h3>
-              <button onClick={() => setShowCategoryModal(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setShowCategoryModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveCategory} className="space-y-3.5 text-xs">
+            <form onSubmit={handleSaveCategory} onKeyDown={preventEnterSubmit} className="space-y-3.5 text-xs">
               <div>
                 <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Category Title</label>
                 <input 
@@ -6333,7 +6428,7 @@ export const AdminPage: React.FC = () => {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            void compressAdminImageFile(file, 1200, 0.78)
+                            void compressAdminImageFile(file)
                               .then((dataUrl) => {
                                 if (dataUrl) setCategoryForm(prev => ({ ...prev, heroImage: dataUrl }));
                               })
@@ -6362,7 +6457,7 @@ export const AdminPage: React.FC = () => {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        void compressAdminImageFile(file, 1200, 0.78)
+                        void compressAdminImageFile(file)
                           .then((dataUrl) => {
                             if (dataUrl) setCategoryForm(prev => ({ ...prev, heroImage: dataUrl }));
                           })
@@ -6401,7 +6496,7 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: PORTFOLIO PROJECT ADD / EDIT (COMPLETE MANAGEMENT) */}
       {/* ------------------------------------------------------------- */}
       {showProjectModal && (
-        <div className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-brand-navy border-2 border-brand-gold/60 rounded-2xl w-full max-w-2xl p-6 sm:p-7 space-y-5 shadow-2xl animate-fade-in my-auto max-h-[92vh] overflow-y-auto">
             
             {/* Modal Header */}
@@ -6428,7 +6523,7 @@ export const AdminPage: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveProject} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveProject} onKeyDown={preventEnterSubmit} className="space-y-4 text-xs">
               
               {/* SECTION 1: BASIC INFORMATION */}
               <div className="space-y-3 bg-brand-dark p-4 rounded-xl border border-brand-light/40">
@@ -6777,7 +6872,7 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: SERVICE ADD / EDIT */}
       {/* ------------------------------------------------------------- */}
       {showServiceModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-2xl animate-fade-in">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold">
@@ -6788,7 +6883,7 @@ export const AdminPage: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveService} className="space-y-3.5 text-xs">
+            <form onSubmit={handleSaveService} onKeyDown={preventEnterSubmit} className="space-y-3.5 text-xs">
               <div>
                 <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Service Title *</label>
                 <input 
@@ -6931,18 +7026,18 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: BLOG ARTICLE ADD / EDIT */}
       {/* ------------------------------------------------------------- */}
       {showBlogModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-2xl max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-2xl animate-fade-in">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold">
                 {editingBlog ? 'Edit Blog Article' : 'Add Blog Article'}
               </h3>
-              <button onClick={() => setShowBlogModal(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setShowBlogModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveBlog} className="space-y-3.5 text-xs">
+            <form onSubmit={handleSaveBlog} onKeyDown={preventEnterSubmit} className="space-y-3.5 text-xs">
               <div>
                 <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Article Title</label>
                 <input
@@ -7077,18 +7172,18 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: TESTIMONIAL ADD */}
       {/* ------------------------------------------------------------- */}
       {showTestimonialModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-md p-6 space-y-4 shadow-2xl animate-fade-in">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold">
                 Add Verified Client Review
               </h3>
-              <button onClick={() => setShowTestimonialModal(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setShowTestimonialModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveTestimonial} className="space-y-3.5 text-xs">
+            <form onSubmit={handleSaveTestimonial} onKeyDown={preventEnterSubmit} className="space-y-3.5 text-xs">
               <div>
                 <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Customer Full Name</label>
                 <input 
@@ -7155,19 +7250,19 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: ADD / EDIT TEAM MEMBER */}
       {/* ------------------------------------------------------------- */}
       {showTeamModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-fade-in max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-brand-gold" />
                 <span>{editingTeamMember ? 'Edit Team Member' : 'Add New Team Member'}</span>
               </h3>
-              <button onClick={() => setShowTeamModal(false)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setShowTeamModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveTeam} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveTeam} onKeyDown={preventEnterSubmit} className="space-y-4 text-xs">
               <div>
                 <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Full Name *</label>
                 <input 
@@ -7216,7 +7311,7 @@ export const AdminPage: React.FC = () => {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            void compressAdminImageFile(file, 1200, 0.78)
+                            void compressAdminImageFile(file)
                               .then((dataUrl) => {
                                 if (dataUrl) setTeamForm(prev => ({ ...prev, image: dataUrl }));
                               })
@@ -7245,7 +7340,7 @@ export const AdminPage: React.FC = () => {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        void compressAdminImageFile(file, 1200, 0.78)
+                        void compressAdminImageFile(file)
                           .then((dataUrl) => {
                             if (dataUrl) setTeamForm(prev => ({ ...prev, image: dataUrl }));
                           })
@@ -7316,7 +7411,7 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: ADD / EDIT WHAT'S YOUR PROJECT CATEGORY CONTENT & IMAGE */}
       {/* ------------------------------------------------------------- */}
       {showWipModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-xl p-6 space-y-4 shadow-2xl animate-fade-in max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <div>
@@ -7326,12 +7421,12 @@ export const AdminPage: React.FC = () => {
                 </h3>
                 <p className="text-[10px] text-slate-400">Independent image &amp; content for the &quot;What Is Your Project?&quot; section.</p>
               </div>
-              <button onClick={() => setShowWipModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button type="button" onClick={() => setShowWipModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveWip} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveWip} onKeyDown={preventEnterSubmit} className="space-y-4 text-xs">
               <div>
                 <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Title *</label>
                 <input 
@@ -7394,7 +7489,7 @@ export const AdminPage: React.FC = () => {
                           onChange={(e) => {
                             const file = e.target.files?.[0];
                             if (!file) return;
-                            void compressAdminImageFile(file, 1200, 0.78)
+                            void compressAdminImageFile(file)
                               .then((dataUrl) => {
                                 if (dataUrl) setWipForm(prev => ({ ...prev, image: dataUrl }));
                               })
@@ -7422,7 +7517,7 @@ export const AdminPage: React.FC = () => {
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        void compressAdminImageFile(file, 1200, 0.78)
+                        void compressAdminImageFile(file)
                           .then((dataUrl) => {
                             if (dataUrl) setWipForm(prev => ({ ...prev, image: dataUrl }));
                           })
@@ -7444,9 +7539,10 @@ export const AdminPage: React.FC = () => {
                 </button>
                 <button 
                   type="submit" 
-                  className="px-5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider hover:brightness-110 shadow-lg cursor-pointer"
+                  disabled={isSavingModal}
+                  className="px-5 py-2 bg-brand-gold text-brand-dark rounded-lg font-heading font-black text-xs uppercase tracking-wider hover:brightness-110 shadow-lg disabled:opacity-60 cursor-pointer"
                 >
-                  {editingWipItem ? 'Save Changes' : 'Add Project Category'}
+                  {isSavingModal ? 'Saving to Supabase...' : (editingWipItem ? 'Save Changes' : 'Add Project Category')}
                 </button>
               </div>
             </form>
@@ -7459,7 +7555,7 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: ADD / EDIT SUBCATEGORY (WHAT IS YOUR PROJECT)           */}
       {/* ------------------------------------------------------------- */}
       {showSubcategoryModal && managingDesignsCategory && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-xl p-6 space-y-4 shadow-2xl animate-fade-in max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <div>
@@ -7471,12 +7567,12 @@ export const AdminPage: React.FC = () => {
                   Category: <span className="text-brand-gold font-bold">{managingDesignsCategory.category}</span> — Subcategories represent item types like Front Gates, Balcony Railings, etc.
                 </p>
               </div>
-              <button onClick={() => setShowSubcategoryModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button type="button" onClick={() => setShowSubcategoryModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveSubcategory} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveSubcategory} onKeyDown={preventEnterSubmit} className="space-y-4 text-xs">
               <div>
                 <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Subcategory Title *</label>
                 <input
@@ -7546,7 +7642,7 @@ export const AdminPage: React.FC = () => {
                         onChange={(e) => {
                           const file = e.target.files?.[0];
                           if (!file) return;
-                          void compressAdminImageFile(file, 1200, 0.78)
+                          void compressAdminImageFile(file)
                             .then((dataUrl) => {
                               if (dataUrl) setSubcategoryForm(prev => ({ ...prev, image: dataUrl }));
                             })
@@ -7586,7 +7682,7 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: ADD / EDIT WHAT'S YOUR PROJECT DESIGN ITEM */}
       {/* ------------------------------------------------------------- */}
       {showDesignModal && managingDesignsCategory && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-xl p-6 space-y-4 shadow-2xl animate-fade-in max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <div>
@@ -7598,12 +7694,12 @@ export const AdminPage: React.FC = () => {
                   Category: <span className="text-brand-gold font-bold">{managingDesignsCategory.category}</span> — Independent design with direct size/price calculator &amp; shared cart ordering.
                 </p>
               </div>
-              <button onClick={() => setShowDesignModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <button type="button" onClick={() => setShowDesignModal(false)} className="text-slate-400 hover:text-white cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveDesign} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveDesign} onKeyDown={preventEnterSubmit} className="space-y-4 text-xs">
               {/* Associate with Existing Product */}
               <div>
                 <label className="block text-slate-300 font-bold mb-1">
@@ -7775,7 +7871,7 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: ADD / EDIT COMPLETE PROJECT */}
       {/* ------------------------------------------------------------- */}
       {showShowcaseModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-xl p-6 space-y-4 shadow-2xl animate-fade-in max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <div>
@@ -7790,7 +7886,7 @@ export const AdminPage: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveShowcase} className="space-y-4 text-xs">
+            <form onSubmit={handleSaveShowcase} onKeyDown={preventEnterSubmit} className="space-y-4 text-xs">
               <div>
                 <label className="block text-[10px] text-slate-300 uppercase font-bold mb-1">Project Title *</label>
                 <input 
@@ -7979,13 +8075,13 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: VIEW QUOTE FULL DETAIL */}
       {/* ------------------------------------------------------------- */}
       {viewingQuote && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-fade-in text-xs">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold">
                 Quote Request #{viewingQuote.id.slice(-6)}
               </h3>
-              <button onClick={() => setViewingQuote(null)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setViewingQuote(null)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -8025,13 +8121,13 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: VIEW ORDER FULL DETAIL */}
       {/* ------------------------------------------------------------- */}
       {viewingOrder && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl animate-fade-in text-xs">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <h3 className="font-heading font-black text-base uppercase text-brand-gold">
                 Fabrication Order #{viewingOrder.id.slice(-6)}
               </h3>
-              <button onClick={() => setViewingOrder(null)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setViewingOrder(null)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -8079,7 +8175,7 @@ export const AdminPage: React.FC = () => {
       {/* MODAL: VIEW CUSTOMER HISTORY */}
       {/* ------------------------------------------------------------- */}
       {viewingCustomer && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div role="dialog" aria-modal="true" className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="bg-brand-navy border border-brand-gold/50 rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-4 shadow-2xl animate-fade-in text-xs">
             <div className="flex justify-between items-center border-b border-brand-light/40 pb-3">
               <div>
@@ -8088,7 +8184,7 @@ export const AdminPage: React.FC = () => {
                 </h3>
                 <p className="text-[11px] text-slate-400 font-mono">{viewingCustomer.email} &bull; {viewingCustomer.phone}</p>
               </div>
-              <button onClick={() => setViewingCustomer(null)} className="text-slate-400 hover:text-white">
+              <button type="button" onClick={() => setViewingCustomer(null)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>

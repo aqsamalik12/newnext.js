@@ -192,7 +192,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const applyUser = useCallback((nextUser: User, mode: 'supabase' | 'local', token?: string) => {
-    setUser(nextUser);
+    setUser((prev) => {
+      if (
+        prev &&
+        prev.id === nextUser.id &&
+        prev.email === nextUser.email &&
+        prev.isAdmin === nextUser.isAdmin &&
+        prev.role === nextUser.role &&
+        prev.firstName === nextUser.firstName &&
+        prev.lastName === nextUser.lastName &&
+        prev.phone === nextUser.phone
+      ) {
+        return prev;
+      }
+      return nextUser;
+    });
     persistSessionUser(nextUser, mode, token);
   }, []);
 

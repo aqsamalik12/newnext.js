@@ -178,8 +178,12 @@ export function initLuxuryMotionEngine(): () => void {
       const rawTarget = e.target as HTMLElement | null;
       if (!rawTarget) return;
 
-      // Never tilt WebGL 3D Studio canvas containers
-      if (rawTarget.closest('canvas')) {
+      // Never tilt WebGL 3D Studio canvas containers, modals, or no-motion regions
+      if (
+        rawTarget.closest('canvas') ||
+        rawTarget.closest('[role="dialog"]') ||
+        rawTarget.closest('[data-msf-no-motion="true"]')
+      ) {
         if (activeTiltedEl) {
           resetTilt(activeTiltedEl);
           activeTiltedEl = null;

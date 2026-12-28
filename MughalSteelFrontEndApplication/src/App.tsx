@@ -155,6 +155,7 @@ const AppContent: React.FC = () => {
 
   // Ultra-low latency: Automatically prefetch primary routes & initialize smooth 2D/3D motion observers
   React.useEffect(() => {
+    if (isAdminPage || isAuthPage) return;
     scheduleIdlePrefetch();
     const cleanupObserver = initEasySlideInObserver();
     const cleanupMotion = initLuxuryMotionEngine();
@@ -162,7 +163,7 @@ const AppContent: React.FC = () => {
       cleanupObserver();
       cleanupMotion();
     };
-  }, [location.pathname]);
+  }, [location.pathname, isAdminPage, isAuthPage]);
 
   return (
     <div className={`flex flex-col min-h-screen transition-colors duration-300 font-sans ${
