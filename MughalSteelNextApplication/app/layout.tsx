@@ -63,6 +63,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         <link rel="icon" type="image/png" href="/mughal-steel-logo.png" />
         <link rel="apple-touch-icon" href="/mughal-steel-logo.png" />
+        <link rel="preload" as="image" href="/videos/hero_poster_1.jpg" fetchPriority="high" />
       </head>
       <body className="bg-brand-dark text-stone-100 font-sans antialiased selection:bg-brand-gold selection:text-black">
         <Providers>
