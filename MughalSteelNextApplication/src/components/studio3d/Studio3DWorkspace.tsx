@@ -2,7 +2,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link } from '@/lib/router';
 import {
-  Camera, PenTool, ShoppingCart, MessageCircle, Save, CheckCircle2, Sliders,
+  Box, ShoppingCart, MessageCircle, Save, CheckCircle2, Sliders,
   Trash2, Calculator, AlertTriangle, ExternalLink, Search, Layers, ShieldCheck,
   ChevronDown, Sparkles, Ruler,
 } from 'lucide-react';
@@ -11,19 +11,16 @@ import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import { useCurrency } from '../../context/CurrencyContext';
 import type {
-  BuildingCalibration, BuildingScanImages, BuildingSide, Fabrication3DModelType,
-  Point3D, PricingMethod, Product, Studio3DLine,
+  BuildingCalibration, BuildingScanImages, Fabrication3DModelType,
+  PricingMethod, Product, Studio3DLine,
 } from '../../types';
 import {
   QUICK_FABRICATION_CATEGORIES, STUDIO_COATINGS, STUDIO_GAUGES, STUDIO_MATERIALS,
   computeStudioLine, formatFeetAndInches, inferDefaultHeightFt, inferModel3DType,
   recalculateStudioLine, summarizeStudioLines,
 } from '../../utils/studio3DEngine';
-import { BuildingScannerPanel } from './BuildingScannerPanel';
-import { Building3DViewer, type StudioToolMode } from './Building3DViewer';
-import { CameraTo3DAgentPanel, type AIReconstructedZone } from './CameraTo3DAgentPanel';
 import { ARRulerStudio } from './ARRulerStudio';
-import type { Photo3DBlueprint } from '../../utils/photoTo3DReconstructor';
+import { Real3DModelStudio, type Real3DModelQuotePayload } from './Real3DModelStudio';
 import {
   formatArea,
   formatLength,
@@ -45,22 +42,14 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
   const { user } = useAuth();
   const { formatPrice } = useCurrency();
 
-  const [activeStep, setActiveStep] = useState<'aruler' | 'scan' | 'viewer'>('aruler');
-  const [toolMode, setToolMode] = useState<StudioToolMode>('draw');
+  const [activeStep, setActiveStep] = useState<'real3d' | 'aruler'>('real3d');
 
-  const [scanImages, setScanImages] = useState<BuildingScanImages>({
-    front: 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1200&q=80',
-    right: 'https://images.unsplash.com/photo-1580587771525-78b9dba3b914?auto=format&fit=crop&w=1200&q=80',
-    rear: 'https://images.unsplash.com/photo-1512917774080-9991f1c4c750?auto=format&fit=crop&w=1200&q=80',
-    left: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=80',
-  });
+  const [scanImages] = useState<BuildingScanImages>({});
 
-  const [calibration, setCalibration] = useState<BuildingCalibration>({
+  const [calibration] = useState<BuildingCalibration>({
     buildingWidthFt: 44, buildingDepthFt: 40, floorCount: 2, floorHeightFt: 11,
-    referenceMode: 'known_reference', referenceNote: 'Standard 44ft front elevation calibration',
+    referenceMode: 'known_reference', referenceNote: 'Calibrated Real 3D / ARuler Measurement',
   });
-  const [reconstructedBlueprint, setReconstructedBlueprint] = useState<Photo3DBlueprint | null>(null);
-  const [hasCustomUploadedModel, setHasCustomUploadedModel] = useState<boolean>(false);
 
   const [activeCategoryId, setActiveCategoryId] = useState<string>('front_gate');
   const [openCategoryDropdownId, setOpenCategoryDropdownId] = useState<string | null>(null);
@@ -107,35 +96,6 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     setCustomHeightFt(inferDefaultHeightFt(modelType, activeProduct));
   }, [activeCategoryId, activeProduct?.id]);
 
-  useEffect(() => {
-    if (hasCustomUploadedModel || lines.length > 0 || products.length === 0) return;
-    const gateProduct = products.find((p) => `${p.item} ${p.name}`.toLowerCase().includes('gate')) || products[0];
-    const railingProduct = products.find((p) => `${p.item} ${p.name}`.toLowerCase().includes('railing')) || products[1] || products[0];
-    const halfD = calibration.buildingDepthFt / 2;
-    const initialRailing = computeStudioLine({
-      id: 'starter-balcony-railing',
-      start: { x: -19, y: calibration.floorHeightFt + 0.35, z: halfD + 3.6 },
-      end: { x: 19, y: calibration.floorHeightFt + 0.35, z: halfD + 3.6 },
-      buildingSide: 'front', surfaceName: 'Floor 1 Front Balcony Slab',
-      product: railingProduct, materialName: 'Matte Charcoal MS', gaugeLabel: '14-Gauge',
-      coating: 'Electrostatic Powder Coat', heightFt: 3.5, calibration, model3DTypeOverride: 'balcony_railing',
-    });
-    const initialGate = computeStudioLine({
-      id: 'starter-front-gate',
-      start: { x: -7, y: 0, z: halfD + 10 },
-      end: { x: 7, y: 0, z: halfD + 10 },
-      buildingSide: 'front', surfaceName: 'Ground Courtyard / Entrance Line',
-      product: gateProduct, materialName: 'Wrought Bronze Heritage', gaugeLabel: '14-Gauge',
-      coating: 'Electrostatic Powder Coat', heightFt: 7.5, calibration, model3DTypeOverride: 'front_gate',
-    });
-    setLines([initialRailing, initialGate]);
-    setSelectedLineId(initialGate.id);
-  }, [products]);
-
-  useEffect(() => {
-    setLines((prev) => prev.map((l) => ({ ...l, isCalibrated: calibration.referenceMode !== 'estimated_preview' })));
-  }, [calibration.referenceMode]);
-
   const getProductsForCategory = (catId: string): Product[] => {
     const cat = QUICK_FABRICATION_CATEGORIES.find((c) => c.id === catId);
     if (!cat) return products;
@@ -151,107 +111,42 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     setOpenCategoryDropdownId((prev) => (prev === catId ? null : catId));
     const matches = getProductsForCategory(catId);
     if (matches[0]) setSelectedProductId(matches[0].id);
-    setToolMode('draw');
   };
 
   const handleSelectItemFromCategoryDropdown = (catId: string, prod: Product) => {
     setActiveCategoryId(catId);
     setSelectedProductId(prod.id);
     setOpenCategoryDropdownId(null);
-    setToolMode('draw');
-    showToast(`Selected ${prod.productCode} — ${prod.name}. Draw on the 3D building to place it!`);
+    showToast(`Selected ${prod.productCode} — ${prod.name}. Apply your 3D model or ARuler measurement to price it!`);
   };
 
-  const handleAIPlaceZone = (zone: AIReconstructedZone, preferredMaterial?: string) => {
-    const matches = getProductsForCategory(zone.modelType);
-    const chosenProduct = matches[0] || activeProduct || products[0];
-    if (!chosenProduct) return;
+  const handleApplyReal3DModel = (payload: Real3DModelQuotePayload) => {
+    if (!activeProduct) return;
+    const widthFt = Math.max(0.5, Number(payload.widthFt.toFixed(2)));
+    const heightFt = Math.max(0.5, Number(payload.heightFt.toFixed(2)));
+    const halfD = calibration.buildingDepthFt / 2;
+    const halfW = widthFt / 2;
 
-    const halfW = zone.defaultWidthFt / 2;
-    const centerX = zone.xOffsetFt || 0;
     const newLine = computeStudioLine({
-      start: { x: centerX - halfW, y: zone.yOffsetFt, z: zone.zOffsetFt },
-      end: { x: centerX + halfW, y: zone.yOffsetFt, z: zone.zOffsetFt },
-      buildingSide: zone.buildingSide,
-      surfaceName: zone.label,
-      product: chosenProduct,
-      materialName: preferredMaterial || activeMaterial,
+      start: { x: -halfW, y: 0, z: halfD + 10 },
+      end: { x: halfW, y: 0, z: halfD + 10 },
+      buildingSide: 'front',
+      surfaceName: `Real 3D Model: ${payload.title} (${widthFt}ft × ${heightFt}ft)`,
+      product: activeProduct,
+      materialName: activeMaterial,
       gaugeLabel: activeGauge,
       coating: activeCoating,
-      heightFt: zone.defaultHeightFt,
+      heightFt,
       quantity: 1,
       calibration,
-      model3DTypeOverride: zone.modelType,
-    });
-    setLines((prev) => [...prev, newLine]);
-    setSelectedLineId(newLine.id);
-    setActiveCategoryId(zone.modelType);
-    setSelectedProductId(chosenProduct.id);
-    showToast(`AI Agent placed ${zone.label} (${zone.defaultWidthFt}ft × ${zone.defaultHeightFt}ft) — ${formatPrice(newLine.estimatedPrice, true)}`);
-  };
-
-  const handleAIAgentCommand = (commandText: string): string => {
-    const q = commandText.toLowerCase();
-    const halfD = calibration.buildingDepthFt / 2;
-    const preferGold = q.includes('gold') || q.includes('brass') || q.includes('luxury');
-    const chosenMat = preferGold ? 'Royal Gold PVD SS-304' : activeMaterial;
-
-    if (q.includes('1 kanal') || q.includes('50ft')) {
-      setCalibration((c) => ({ ...c, buildingWidthFt: 50, buildingDepthFt: 50, floorCount: 2, referenceNote: 'AI Agent 1-Kanal (50ft) Calibration' }));
-      return 'Updated your 3D building scale to 1-Kanal (50ft × 50ft, 2 Floors).';
-    }
-    if (q.includes('10 marla') || q.includes('35ft')) {
-      setCalibration((c) => ({ ...c, buildingWidthFt: 35, buildingDepthFt: 45, floorCount: 2, referenceNote: 'AI Agent 10-Marla (35ft) Calibration' }));
-      return 'Updated your 3D building scale to 10-Marla (35ft × 45ft, 2 Floors).';
-    }
-    if (q.includes('clear') || q.includes('reset')) {
-      setLines([]);
-      setSelectedLineId(null);
-      return 'Cleared all placed items from your 3D model. Ready to add fresh steelwork!';
-    }
-    if (q.includes('glass')) {
-      handleAIPlaceZone({ id: `ai-glass-${Date.now()}`, label: 'Frameless Glass Balcony Railing', modelType: 'glass_railing', description: '', defaultWidthFt: 24, defaultHeightFt: 3.5, buildingSide: 'front', yOffsetFt: calibration.floorHeightFt + 0.35, zOffsetFt: halfD + 3.6 }, 'Tempered Glass + SS 304');
-      return 'Added Frameless Tempered Glass Balcony Railing onto Floor 1 of your 3D model!';
-    }
-    if (q.includes('balcony') || q.includes('railing')) {
-      handleAIPlaceZone({ id: `ai-balc-${Date.now()}`, label: 'Front Balcony Railing', modelType: 'balcony_railing', description: '', defaultWidthFt: Math.round(calibration.buildingWidthFt * 0.7), defaultHeightFt: 3.5, buildingSide: 'front', yOffsetFt: calibration.floorHeightFt + 0.35, zOffsetFt: halfD + 3.6 }, chosenMat);
-      return 'Placed Front Balcony Railing on Floor 1 of your 3D model with live PKR calculation.';
-    }
-    if (q.includes('pergola') || q.includes('porch') || q.includes('shed')) {
-      handleAIPlaceZone({ id: `ai-perg-${Date.now()}`, label: 'Car Porch Steel Pergola', modelType: 'pergola_shed', description: '', defaultWidthFt: 16, defaultHeightFt: 10, buildingSide: 'front', yOffsetFt: 0, zOffsetFt: halfD + 5.5 }, chosenMat);
-      return 'Added Car Porch Steel Pergola canopy over your courtyard in 3D!';
-    }
-    if (q.includes('window')) {
-      handleAIPlaceZone({ id: `ai-win-${Date.now()}`, label: 'Window Security Grill', modelType: 'window_grill', description: '', defaultWidthFt: 6, defaultHeightFt: 5, buildingSide: 'front', yOffsetFt: 3.5, zOffsetFt: halfD + 0.25 }, chosenMat);
-      return 'Added Window Security Grill onto the front elevation of your 3D model!';
-    }
-    if (q.includes('boundary') || q.includes('wall')) {
-      handleAIPlaceZone({ id: `ai-wall-${Date.now()}`, label: 'Boundary Wall Grill', modelType: 'boundary_grill', description: '', defaultWidthFt: 22, defaultHeightFt: 3, buildingSide: 'front', yOffsetFt: 6.2, zOffsetFt: halfD + 10 }, chosenMat);
-      return 'Added Boundary Wall Security Grill along your front perimeter!';
-    }
-    if (q.includes('door')) {
-      handleAIPlaceZone({ id: `ai-door-${Date.now()}`, label: 'Pivot Steel Entry Door', modelType: 'steel_door', description: '', defaultWidthFt: 5, defaultHeightFt: 8, buildingSide: 'front', yOffsetFt: 0, zOffsetFt: halfD + 0.3 }, chosenMat);
-      return 'Placed Architectural Pivot Steel Entry Door on the front entrance!';
-    }
-    if (q.includes('spiral') || q.includes('stair')) {
-      handleAIPlaceZone({ id: `ai-stair-${Date.now()}`, label: 'Spiral Steel Staircase', modelType: 'spiral_staircase', description: '', defaultWidthFt: 6, defaultHeightFt: 11, buildingSide: 'right', yOffsetFt: 0, zOffsetFt: halfD + 2 }, chosenMat);
-      return 'Added Spiral Steel Staircase to your 3D model!';
-    }
-    handleAIPlaceZone({ id: `ai-gate-${Date.now()}`, label: 'Main CNC Front Gate', modelType: 'front_gate', description: '', defaultWidthFt: 14, defaultHeightFt: 7.5, buildingSide: 'front', yOffsetFt: 0, zOffsetFt: halfD + 10 }, chosenMat);
-    return 'Placed a 14ft × 7.5ft CNC Front Gate on your 3D model! You can rotate, customize material, or add more items.';
-  };
-
-  const handleAddLine = (start: Point3D, end: Point3D, buildingSide: BuildingSide, surfaceName: string) => {
-    if (!activeProduct) return;
-    const newLine = computeStudioLine({
-      start, end, buildingSide, surfaceName, product: activeProduct,
-      materialName: activeMaterial, gaugeLabel: activeGauge, coating: activeCoating,
-      heightFt: customHeightFt, quantity: 1, calibration,
       model3DTypeOverride: (activeCategoryId as Fabrication3DModelType) || inferModel3DType(activeProduct),
     });
+
     setLines((prev) => [...prev, newLine]);
     setSelectedLineId(newLine.id);
-    showToast(`Placed ${newLine.productCode} (${formatFeetAndInches(newLine.calibratedLengthFt)}) — ${formatPrice(newLine.estimatedPrice, true)}`);
+    showToast(
+      `Added Real 3D Model (${payload.title} • ${formatFeetAndInches(newLine.calibratedLengthFt)} × ${newLine.heightFt}ft) — ${formatPrice(newLine.estimatedPrice, true)}`
+    );
   };
 
   const handleApplyARulerMeasurement = (measurement: ARMeasurement) => {
@@ -369,28 +264,23 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     window.open(getWhatsAppUrl(msg), '_blank');
   };
 
-  const capturedSidesCount = (['front', 'right', 'rear', 'left'] as const).filter((s) => Boolean(scanImages[s])).length;
-
   return (
     <div className="space-y-5">
       <div className="bg-[#0B1324] border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-xl">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-xl bg-[#F5C542] text-[#070C15] flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/20"><Camera className="w-6 h-6" /></div>
+            <div className="w-11 h-11 rounded-xl bg-[#F5C542] text-[#070C15] flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/20"><Box className="w-6 h-6" /></div>
             <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">Try at Home — Live Camera 360° Building Scanner &amp; 3D Fabrication Studio</h2>
-              <p className="text-xs text-slate-400 mt-0.5">Scan around your building in 360°, rotate 3D view, draw calibrated lines &amp; place Mughal Steel gates, railings, grills &amp; staircases with live PKR pricing.</p>
+              <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">Try at Home — Real 3D Model (.GLB) Generator &amp; ARuler Pro 3D Measure</h2>
+              <p className="text-xs text-slate-400 mt-0.5">Generate real 3D triangle meshes &amp; `.GLB` models directly from any photo (Neural AI + 360° Cloud AI + `.GLB` Import), or measure gates &amp; rooms live with ARuler Pro 3D.</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setActiveStep('real3d')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${activeStep === 'real3d' ? 'bg-[#F5C542] text-[#070C15] shadow-lg shadow-amber-500/20' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
+              <Box className="w-4 h-4" /><span>Real Photo → 3D Model (.GLB)</span>
+            </button>
             <button type="button" onClick={() => setActiveStep('aruler')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${activeStep === 'aruler' ? 'bg-[#F5C542] text-[#070C15] shadow-lg shadow-amber-500/20' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
-              <Ruler className="w-4 h-4" /><span>ARuler Live 3D Measure</span>
-            </button>
-            <button type="button" onClick={() => setActiveStep('scan')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${activeStep === 'scan' ? 'bg-[#F5C542] text-[#070C15] shadow-lg' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
-              <Camera className="w-4 h-4" /><span>Step A: 360° Camera Scan ({capturedSidesCount}/4)</span>
-            </button>
-            <button type="button" onClick={() => setActiveStep('viewer')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${activeStep === 'viewer' ? 'bg-[#F5C542] text-[#070C15] shadow-lg' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
-              <PenTool className="w-4 h-4" /><span>Step B &amp; C: 360° View &amp; Draw Lines</span>
+              <Ruler className="w-4 h-4" /><span>ARuler Pro 3D Measure</span>
             </button>
           </div>
         </div>
@@ -402,77 +292,31 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
         </div>
       )}
 
-      {activeStep === 'scan' ? (
-        <BuildingScannerPanel
-          scanImages={scanImages}
-          setScanImages={(updater) => {
-            setReconstructedBlueprint(null);
-            setHasCustomUploadedModel(true);
-            setScanImages(updater);
-          }}
-          calibration={calibration}
-          setCalibration={setCalibration}
-          onBuild3DModel={() => {
-            setReconstructedBlueprint(null);
-            setHasCustomUploadedModel(true);
-            setLines([]);
-            setSelectedLineId(null);
-            setToolMode('rotate');
-            setActiveStep('viewer');
-          }}
-        />
-      ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          <div className="xl:col-span-8 space-y-4">
-            {activeStep === 'aruler' ? (
-              <ARRulerStudio
-                activeProductLabel={
-                  activeProduct
-                    ? `${activeProduct.productCode} — ${activeProduct.name}`
-                    : QUICK_FABRICATION_CATEGORIES.find((c) => c.id === activeCategoryId)?.label || 'Fabrication Item'
-                }
-                activeRatePerSqFt={activeProduct?.pricePerSqFt || 2500}
-                onApplyMeasurement={handleApplyARulerMeasurement}
-                onSendSnapshotWhatsApp={handleARulerWhatsApp}
-              />
-            ) : (
-              <>
-                <CameraTo3DAgentPanel
-                  products={products}
-                  calibration={calibration}
-                  onModelReady={(newImages, newCal, _zones, msg, newBlueprint) => {
-                    setHasCustomUploadedModel(true);
-                    setReconstructedBlueprint(newBlueprint);
-                    setScanImages(newImages);
-                    setCalibration(newCal);
-                    setLines([]);
-                    setSelectedLineId(null);
-                    setToolMode('rotate');
-                    setActiveStep('viewer');
-                    showToast(msg);
-                  }}
-                  onQuickPlaceZone={handleAIPlaceZone}
-                  onRunAgentCommand={handleAIAgentCommand}
-                />
-
-                <Building3DViewer
-                  scanImages={scanImages}
-                  calibration={calibration}
-                  blueprint={reconstructedBlueprint}
-                  onBlueprintReady={setReconstructedBlueprint}
-                  lines={lines}
-                  selectedLineId={selectedLineId}
-                  onSelectLine={setSelectedLineId}
-                  toolMode={toolMode}
-                  setToolMode={setToolMode}
-                  activeProductLabel={QUICK_FABRICATION_CATEGORIES.find((c) => c.id === activeCategoryId)?.label || activeProduct?.item || 'Fabrication Item'}
-                  onAddLine={handleAddLine}
-                  onUndoLine={() => setLines((p) => p.slice(0, -1))}
-                  onDeleteSelectedLine={() => { if (selectedLineId) { setLines((p) => p.filter((l) => l.id !== selectedLineId)); setSelectedLineId(null); } }}
-                  onClearAllLines={() => { setLines([]); setSelectedLineId(null); }}
-                />
-              </>
-            )}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className="xl:col-span-8 space-y-4">
+          <div className={activeStep === 'real3d' ? 'block' : 'hidden'}>
+            <Real3DModelStudio
+              activeProductLabel={
+                activeProduct
+                  ? `${activeProduct.productCode} — ${activeProduct.name}`
+                  : QUICK_FABRICATION_CATEGORIES.find((c) => c.id === activeCategoryId)?.label || 'Fabrication Item'
+              }
+              activeRatePerSqFt={activeProduct?.pricePerSqFt || 2500}
+              onApplyToQuote={handleApplyReal3DModel}
+            />
+          </div>
+          <div className={activeStep === 'aruler' ? 'block' : 'hidden'}>
+            <ARRulerStudio
+              activeProductLabel={
+                activeProduct
+                  ? `${activeProduct.productCode} — ${activeProduct.name}`
+                  : QUICK_FABRICATION_CATEGORIES.find((c) => c.id === activeCategoryId)?.label || 'Fabrication Item'
+              }
+              activeRatePerSqFt={activeProduct?.pricePerSqFt || 2500}
+              onApplyMeasurement={handleApplyARulerMeasurement}
+              onSendSnapshotWhatsApp={handleARulerWhatsApp}
+            />
+          </div>
 
             <div className="bg-[#0B1324] border border-slate-700/80 rounded-2xl p-4 space-y-3.5 shadow-xl">
               <div className="space-y-2">
@@ -700,7 +544,6 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
             </div>
           </div>
         </div>
-      )}
     </div>
   );
 };
