@@ -4,16 +4,26 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   Rotate3d, PenTool, ZoomIn, ZoomOut, Maximize2, Minimize2, RotateCcw,
-  Undo2, Trash2, Eraser, Compass, CheckCircle2, AlertCircle,
+  Undo2, Trash2, Eraser, Compass, CheckCircle2, AlertCircle, Layers, Box, Sparkles, Sliders,
 } from 'lucide-react';
 import type { BuildingCalibration, BuildingScanImages, BuildingSide, Point3D, Studio3DLine } from '../../types';
 import { distance3D, formatFeetAndInches, getMaterialOption } from '../../utils/studio3DEngine';
+import {
+  reconstruct3DBlueprintFromImages,
+  type Photo3DBlueprint,
+  type SideReliefMaps,
+} from '../../utils/photoTo3DReconstructor';
 
 export type StudioToolMode = 'rotate' | 'draw';
+type RenderDisplayMode = 'photo_relief' | 'pure_3d';
+
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 
 interface Building3DViewerProps {
   scanImages: BuildingScanImages;
   calibration: BuildingCalibration;
+  blueprint?: Photo3DBlueprint | null;
+  onBlueprintReady?: (bp: Photo3DBlueprint) => void;
   lines: Studio3DLine[];
   selectedLineId: string | null;
   onSelectLine: (id: string | null) => void;
@@ -26,40 +36,22 @@ interface Building3DViewerProps {
   onClearAllLines: () => void;
 }
 
-function createArchitecturalFallbackTexture(sideLabel: string, angleLabel: string, floors: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createLinearGradient(0, 0, 0, 512);
-    grad.addColorStop(0, '#E2E8F0');
-    grad.addColorStop(1, '#94A3B8');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 512, 512);
-    const floorRows = Math.max(1, Math.min(3, floors));
-    const rowH = 512 / floorRows;
-    for (let r = 0; r < floorRows; r++) {
-      const yTop = r * rowH + rowH * 0.22;
-      const winH = rowH * 0.48;
-      for (let c = 0; c < 3; c++) {
-        const x = 48 + c * 150;
-        ctx.fillStyle = '#1E293B';
-        ctx.fillRect(x - 4, yTop - 4, 118, winH + 8);
-        ctx.fillStyle = '#38BDF8';
-        ctx.fillRect(x, yTop, 110, winH);
-      }
+function disposeObjectTree(root: THREE.Object3D) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.dispose();
     }
-    ctx.fillStyle = 'rgba(7, 12, 21, 0.72)';
-    ctx.fillRect(16, 464, 210, 32);
-    ctx.fillStyle = '#F5C542';
-    ctx.font = 'bold 14px monospace';
-    ctx.fillText(`${sideLabel.toUpperCase()} (${angleLabel})`, 26, 485);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.needsUpdate = true;
-  return texture;
+    const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+    for (const m of mats) {
+      const std = m as THREE.MeshStandardMaterial;
+      if (std.map) std.map.dispose();
+      if (std.displacementMap) std.displacementMap.dispose();
+      if (std.normalMap) std.normalMap.dispose();
+      if (std.roughnessMap) std.roughnessMap.dispose();
+      m.dispose();
+    }
+  });
 }
 
 function buildFabrication3DGroup(line: Studio3DLine, isSelected: boolean): THREE.Group {
@@ -192,8 +184,176 @@ function buildFabrication3DGroup(line: Studio3DLine, isSelected: boolean): THREE
   return group;
 }
 
+/**
+ * Builds a real 3D recessed window / door / arch unit (frame, recessed void, glass, mullions, sill).
+ */
+function build3DArchitecturalOpening(params: {
+  w: number;
+  h: number;
+  kind: 'window' | 'door' | 'garage' | 'balcony_void' | 'arch';
+  frameMat: THREE.Material;
+  glassMat: THREE.Material;
+  recessMat: THREE.Material;
+  side: BuildingSide;
+  surfaceName: string;
+}): THREE.Group {
+  const { w, h, kind, frameMat, glassMat, recessMat, side, surfaceName } = params;
+  const g = new THREE.Group();
+  const frameThick = Math.min(0.36, Math.max(0.18, w * 0.04));
+  const frameDepth = kind === 'balcony_void' || kind === 'garage' ? 1.15 : 0.65;
+
+  // Outer perimeter frame (top, bottom sill, left jamb, right jamb)
+  const topBar = new THREE.Mesh(new THREE.BoxGeometry(w + frameThick * 2, frameThick, frameDepth), frameMat);
+  topBar.position.set(0, h / 2 + frameThick / 2, frameDepth * 0.22);
+  topBar.castShadow = true;
+
+  const sillBar = new THREE.Mesh(new THREE.BoxGeometry(w + frameThick * 2.4, frameThick * 1.1, frameDepth * 1.25), frameMat);
+  sillBar.position.set(0, -h / 2 - frameThick / 2, frameDepth * 0.28);
+  sillBar.castShadow = true;
+
+  const leftJamb = new THREE.Mesh(new THREE.BoxGeometry(frameThick, h, frameDepth), frameMat);
+  leftJamb.position.set(-w / 2 - frameThick / 2, 0, frameDepth * 0.22);
+  leftJamb.castShadow = true;
+
+  const rightJamb = new THREE.Mesh(new THREE.BoxGeometry(frameThick, h, frameDepth), frameMat);
+  rightJamb.position.set(w / 2 + frameThick / 2, 0, frameDepth * 0.22);
+  rightJamb.castShadow = true;
+
+  g.add(topBar, sillBar, leftJamb, rightJamb);
+
+  // Classical arch crown if arch opening
+  if (kind === 'arch') {
+    const archGeo = new THREE.TorusGeometry(w / 2, frameThick * 0.65, 8, 20, Math.PI);
+    const arch = new THREE.Mesh(archGeo, frameMat);
+    arch.position.set(0, h / 2 - 0.05, frameDepth * 0.25);
+    g.add(arch);
+  }
+
+  // Deep interior recess backing + reflective glass pane
+  const backPlane = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.14), kind === 'garage' || kind === 'balcony_void' ? recessMat : glassMat);
+  backPlane.position.set(0, 0, -0.05);
+  backPlane.userData = { drawable: true, buildingSide: side, surfaceName };
+  g.add(backPlane);
+
+  // Vertical & horizontal mullions for realistic architectural glazing
+  if (kind === 'window' || kind === 'arch') {
+    const vCount = w > 7 ? 2 : 1;
+    for (let i = 1; i <= vCount; i++) {
+      const mx = -w / 2 + (i / (vCount + 1)) * w;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.14, h, 0.24), frameMat);
+      m.position.set(mx, 0, 0.06);
+      g.add(m);
+    }
+    if (h > 4.5) {
+      const hm = new THREE.Mesh(new THREE.BoxGeometry(w, 0.14, 0.22), frameMat);
+      hm.position.set(0, h * 0.16, 0.06);
+      g.add(hm);
+    }
+  } else if (kind === 'door') {
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.4, 0.28), frameMat);
+    handle.position.set(w * 0.3, -h * 0.05, 0.22);
+    g.add(handle);
+  }
+
+  return g;
+}
+
+/**
+ * Builds a high-segment 3D relief facade mesh (displacementMap + normalMap + clean cropped albedo)
+ * directly from a photo's extracted depth/normal maps.
+ */
+function buildDisplacedReliefMesh(params: {
+  width: number;
+  height: number;
+  maps: SideReliefMaps;
+  reliefScale: number;
+  usePhotoAlbedo: boolean;
+  fallbackWallHex: string;
+  side: BuildingSide;
+  surfaceName: string;
+}): THREE.Mesh {
+  const { width, height, maps, reliefScale, usePhotoAlbedo, fallbackWallHex, side, surfaceName } = params;
+  const loader = new THREE.TextureLoader();
+
+  const geo = new THREE.PlaneGeometry(width, height, 84, 56);
+  const heightTex = loader.load(maps.heightDataUrl);
+  heightTex.needsUpdate = true;
+
+  const normalTex = loader.load(maps.normalDataUrl);
+  normalTex.needsUpdate = true;
+
+  const mat = new THREE.MeshStandardMaterial({
+    color: usePhotoAlbedo ? new THREE.Color('#FFFFFF') : new THREE.Color(fallbackWallHex),
+    roughness: 0.62,
+    metalness: 0.08,
+    displacementMap: heightTex,
+    displacementScale: reliefScale,
+    displacementBias: -reliefScale * 0.42,
+    normalMap: normalTex,
+    normalScale: new THREE.Vector2(1.45, 1.45),
+  });
+
+  if (usePhotoAlbedo) {
+    const albedoTex = loader.load(maps.albedoDataUrl);
+    albedoTex.colorSpace = THREE.SRGBColorSpace;
+    albedoTex.anisotropy = 8;
+    mat.map = albedoTex;
+  }
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.userData = { drawable: true, buildingSide: side, surfaceName };
+  return mesh;
+}
+
+/**
+ * Builds the extruded 3D silhouette core from the photo's real roofline profile
+ * so sloped, gabled, asymmetric, or stepped shapes exist physically across the full 3D depth!
+ */
+function buildSilhouetteExtrudedCore(
+  W: number,
+  totalH: number,
+  D: number,
+  roofProfile: number[],
+  wallMat: THREE.Material,
+  side: BuildingSide
+): THREE.Mesh {
+  const shape = new THREE.Shape();
+  const bins = roofProfile.length;
+  shape.moveTo(-W / 2, 0);
+  shape.lineTo(W / 2, 0);
+
+  // Trace roof contour from right -> left using the real photo's extracted silhouette
+  for (let i = bins - 1; i >= 0; i--) {
+    const frac = i / Math.max(1, bins - 1);
+    const x = -W / 2 + frac * W;
+    const y = Math.max(totalH * 0.36, roofProfile[i] * totalH);
+    shape.lineTo(x, y);
+  }
+  shape.closePath();
+
+  const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: D,
+    bevelEnabled: true,
+    bevelThickness: 0.25,
+    bevelSize: 0.22,
+    bevelSegments: 2,
+    curveSegments: 2,
+  });
+  // Center extrusion along Z so it spans [-D/2, +D/2]
+  extrudeGeo.translate(0, 0, -D / 2);
+
+  const mesh = new THREE.Mesh(extrudeGeo, wallMat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.userData = { drawable: true, buildingSide: side, surfaceName: 'Reconstructed 3D Building Core' };
+  return mesh;
+}
+
 export const Building3DViewer: React.FC<Building3DViewerProps> = ({
-  scanImages, calibration, lines, selectedLineId, onSelectLine, toolMode, setToolMode,
+  scanImages, calibration, blueprint: externalBlueprint, onBlueprintReady,
+  lines, selectedLineId, onSelectLine, toolMode, setToolMode,
   activeProductLabel, onAddLine, onUndoLine, onDeleteSelectedLine, onClearAllLines,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -214,35 +374,71 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
   const [liveHoverFeet, setLiveHoverFeet] = useState<number | null>(null);
   const [hoverSurfaceLabel, setHoverSurfaceLabel] = useState<string>('');
 
+  // Dynamic Photo-to-3D Reconstruction State
+  const [internalBlueprint, setInternalBlueprint] = useState<Photo3DBlueprint | null>(null);
+  const [isBuildingMesh, setIsBuildingMesh] = useState(false);
+  const [displayMode, setDisplayMode] = useState<RenderDisplayMode>('photo_relief');
+  const [reliefStrength, setReliefStrength] = useState<number>(1.5);
+
+  const activeBlueprint = externalBlueprint || internalBlueprint;
+
   const toolModeRef = useRef(toolMode);
   const drawStartRef = useRef(drawStart);
   const onAddLineRef = useRef(onAddLine);
   const onSelectLineRef = useRef(onSelectLine);
+  const onBlueprintReadyRef = useRef(onBlueprintReady);
 
   useEffect(() => {
     toolModeRef.current = toolMode;
     drawStartRef.current = drawStart;
     onAddLineRef.current = onAddLine;
     onSelectLineRef.current = onSelectLine;
-  }, [toolMode, drawStart, onAddLine, onSelectLine]);
+    onBlueprintReadyRef.current = onBlueprintReady;
+  }, [toolMode, drawStart, onAddLine, onSelectLine, onBlueprintReady]);
 
   useEffect(() => {
     if (toolMode !== 'draw') { setDrawStart(null); setLiveHoverFeet(null); }
   }, [toolMode]);
+
+  // Automatically reconstruct a real 3D blueprint whenever scanImages change
+  // (unless an up-to-date externalBlueprint matching the exact images was already passed)
+  const scanSignature = [
+    scanImages.front?.slice(0, 64) || '',
+    scanImages.right?.slice(0, 32) || '',
+    scanImages.rear?.slice(0, 32) || '',
+    scanImages.left?.slice(0, 32) || '',
+    scanImages.roof?.slice(0, 32) || '',
+  ].join('|');
+
+  useEffect(() => {
+    if (externalBlueprint && externalBlueprint.sourceSignature === scanSignature) {
+      setInternalBlueprint(externalBlueprint);
+      return;
+    }
+    let cancelled = false;
+    setIsBuildingMesh(true);
+    void reconstruct3DBlueprintFromImages(scanImages, calibration).then((bp) => {
+      if (cancelled) return;
+      setInternalBlueprint(bp);
+      setIsBuildingMesh(false);
+      onBlueprintReadyRef.current?.(bp);
+    });
+    return () => { cancelled = true; };
+  }, [scanSignature, externalBlueprint, calibration.buildingWidthFt, calibration.buildingDepthFt, calibration.floorCount, calibration.floorHeightFt]);
 
   const moveCameraToView = useCallback((view: 'iso' | BuildingSide) => {
     setActiveView(view);
     const w = calibration.buildingWidthFt;
     const d = calibration.buildingDepthFt;
     const totalH = calibration.floorCount * calibration.floorHeightFt;
-    const dist = Math.max(w, d) * 1.95 + 24;
-    const midY = totalH * 0.42;
-    const target = new THREE.Vector3(0, midY, 2);
-    let pos = new THREE.Vector3(dist * 0.55, totalH * 1.05 + 14, dist * 0.92);
-    if (view === 'front') pos = new THREE.Vector3(0, midY + 8, dist * 1.02);
-    else if (view === 'right') pos = new THREE.Vector3(dist * 1.02, midY + 8, 0);
-    else if (view === 'rear') pos = new THREE.Vector3(0, midY + 8, -dist * 1.02);
-    else if (view === 'left') pos = new THREE.Vector3(-dist * 1.02, midY + 8, 0);
+    const dist = Math.max(w, d) * 1.9 + 24;
+    const midY = totalH * 0.44;
+    const target = new THREE.Vector3(0, midY, 1.5);
+    let pos = new THREE.Vector3(dist * 0.56, totalH * 1.02 + 14, dist * 0.92);
+    if (view === 'front') pos = new THREE.Vector3(0, midY + 7, dist * 1.02);
+    else if (view === 'right') pos = new THREE.Vector3(dist * 1.02, midY + 7, 0);
+    else if (view === 'rear') pos = new THREE.Vector3(0, midY + 7, -dist * 1.02);
+    else if (view === 'left') pos = new THREE.Vector3(-dist * 1.02, midY + 7, 0);
     else if (view === 'roof') pos = new THREE.Vector3(0, dist * 1.38, 0.01);
     cameraAnimTargetRef.current = { pos, target };
   }, [calibration]);
@@ -251,7 +447,7 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
     const cam = cameraRef.current; const ctrl = controlsRef.current;
     if (!cam || !ctrl) return;
     const offset = cam.position.clone().sub(ctrl.target).multiplyScalar(factor);
-    if (offset.length() >= 24 && offset.length() <= 240) { cam.position.copy(ctrl.target).add(offset); ctrl.update(); }
+    if (offset.length() >= 22 && offset.length() <= 240) { cam.position.copy(ctrl.target).add(offset); ctrl.update(); }
   };
 
   const toggleFullscreen = async () => {
@@ -263,17 +459,18 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
     } catch { setIsFullscreen((v) => !v); }
   };
 
+  // Initialize Three.js WebGL Scene once
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#070D19');
-    scene.fog = new THREE.Fog('#070D19', 130, 320);
+    scene.fog = new THREE.Fog('#070D19', 140, 340);
 
     const width = container.clientWidth || 800;
     const height = container.clientHeight || 520;
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.5, 600);
-    camera.position.set(42, 34, 104);
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.5, 650);
+    camera.position.set(44, 34, 102);
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
@@ -282,7 +479,7 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.16;
     container.innerHTML = '';
     container.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -291,25 +488,50 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
     controls.maxPolarAngle = Math.PI / 2 - 0.03;
-    controls.minDistance = 24;
+    controls.minDistance = 22;
     controls.maxDistance = 240;
-    controls.target.set(0, 9, 4);
+    controls.target.set(0, 10, 2);
     controlsRef.current = controls;
 
-    scene.add(new THREE.HemisphereLight('#E2E8F0', '#1E293B', 1.05));
-    const sunLight = new THREE.DirectionalLight('#FFF7E6', 1.45);
-    sunLight.position.set(48, 68, 52);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 2048; sunLight.shadow.mapSize.height = 2048;
-    sunLight.shadow.camera.near = 10; sunLight.shadow.camera.far = 220;
-    sunLight.shadow.camera.left = -70; sunLight.shadow.camera.right = 70; sunLight.shadow.camera.top = 70; sunLight.shadow.camera.bottom = -70;
-    scene.add(sunLight);
-    const rimLight = new THREE.DirectionalLight('#60A5FA', 0.55); rimLight.position.set(-55, 32, -45); scene.add(rimLight);
+    // 3-Point Architectural Studio Lighting (makes 3D depth relief & normal maps pop crisply!)
+    scene.add(new THREE.HemisphereLight('#F1F5F9', '#1E293B', 0.95));
 
-    const grid = new THREE.GridHelper(240, 48, '#2B4063', '#132038'); grid.position.y = -0.05; scene.add(grid);
-    const buildingGroup = new THREE.Group(); scene.add(buildingGroup); buildingGroupRef.current = buildingGroup;
-    const fabricationsGroup = new THREE.Group(); scene.add(fabricationsGroup); fabricationsGroupRef.current = fabricationsGroup;
-    const drawOverlayGroup = new THREE.Group(); scene.add(drawOverlayGroup);
+    const sunLight = new THREE.DirectionalLight('#FFF5E0', 1.65);
+    sunLight.position.set(52, 72, 58);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 230;
+    sunLight.shadow.camera.left = -75;
+    sunLight.shadow.camera.right = 75;
+    sunLight.shadow.camera.top = 75;
+    sunLight.shadow.camera.bottom = -75;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    const fillLight = new THREE.DirectionalLight('#93C5FD', 0.65);
+    fillLight.position.set(-58, 36, -48);
+    scene.add(fillLight);
+
+    const rearKey = new THREE.DirectionalLight('#FDE68A', 0.45);
+    rearKey.position.set(30, 28, -68);
+    scene.add(rearKey);
+
+    const grid = new THREE.GridHelper(240, 48, '#2B4063', '#132038');
+    grid.position.y = -0.06;
+    scene.add(grid);
+
+    const buildingGroup = new THREE.Group();
+    scene.add(buildingGroup);
+    buildingGroupRef.current = buildingGroup;
+
+    const fabricationsGroup = new THREE.Group();
+    scene.add(fabricationsGroup);
+    fabricationsGroupRef.current = fabricationsGroup;
+
+    const drawOverlayGroup = new THREE.Group();
+    scene.add(drawOverlayGroup);
 
     const hoverMarker = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 16), new THREE.MeshBasicMaterial({ color: '#F5C542' }));
     hoverMarker.visible = false; drawOverlayGroup.add(hoverMarker); hoverMarkerRef.current = hoverMarker;
@@ -412,153 +634,440 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
       cancelAnimationFrame(animId); ro.disconnect();
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
+      if (buildingGroupRef.current) disposeObjectTree(buildingGroupRef.current);
+      if (fabricationsGroupRef.current) disposeObjectTree(fabricationsGroupRef.current);
       controls.dispose(); renderer.dispose();
     };
   }, []);
 
   useEffect(() => { if (controlsRef.current) controlsRef.current.enableRotate = toolMode === 'rotate'; }, [toolMode]);
 
+  // =========================================================================
+  // DYNAMIC 360° 3D ARCHITECTURAL MODEL GENERATOR (DRIVEN BY PHOTO BLUEPRINT!)
+  // =========================================================================
   useEffect(() => {
     const group = buildingGroupRef.current;
-    if (!group) return;
+    if (!group || !activeBlueprint) return;
+
+    disposeObjectTree(group);
     while (group.children.length > 0) group.remove(group.children[0]);
 
+    const bp = activeBlueprint;
     const W = calibration.buildingWidthFt;
     const D = calibration.buildingDepthFt;
     const floorH = calibration.floorHeightFt;
     const floors = calibration.floorCount;
     const totalH = floorH * floors;
+    const usePhotoAlbedo = displayMode === 'photo_relief';
 
-    const padW = W + 24; const padD = D + 26;
-    const padMesh = new THREE.Mesh(new THREE.BoxGeometry(padW, 0.5, padD), new THREE.MeshStandardMaterial({ color: '#1E3F73', roughness: 0.72, metalness: 0.15 }));
-    padMesh.position.set(0, -0.25, 2); padMesh.receiveShadow = true;
+    // 1. Dynamic Materials Extracted Directly from Uploaded Photo Palette
+    const primaryWallMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(bp.palette.primaryWall),
+      roughness: 0.68,
+      metalness: 0.05,
+    });
+    const secondaryWallMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(bp.palette.secondaryWall),
+      roughness: 0.62,
+      metalness: 0.1,
+    });
+    const trimMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(bp.palette.accentTrim),
+      roughness: 0.4,
+      metalness: 0.35,
+    });
+    const roofMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(bp.palette.roofColor),
+      roughness: 0.52,
+      metalness: 0.22,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(bp.palette.glassTint),
+      roughness: 0.1,
+      metalness: 0.72,
+      transparent: true,
+      opacity: 0.84,
+    });
+    const recessMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#0B1120'),
+      roughness: 0.9,
+      metalness: 0.05,
+    });
+    const ledMat = new THREE.MeshBasicMaterial({ color: '#FDE68A' });
+
+    // 2. Site Base Pad & Calibration Guides
+    const padW = W + 24;
+    const padD = D + 26;
+    const padMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(padW, 0.5, padD),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(bp.palette.groundColor), roughness: 0.78, metalness: 0.1 })
+    );
+    padMesh.position.set(0, -0.25, 2);
+    padMesh.receiveShadow = true;
     padMesh.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Ground Courtyard / Entrance Line' };
     group.add(padMesh);
 
     const axisMat = new THREE.MeshBasicMaterial({ color: '#EAB308' });
-    const fA = new THREE.Mesh(new THREE.BoxGeometry(padW + 30, 0.08, 0.22), axisMat); fA.position.set(0, 0.03, D / 2 + 12);
-    const lA = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, padD + 24), axisMat); lA.position.set(-W / 2 - 10, 0.03, 2);
-    const rA = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, padD + 24), axisMat); rA.position.set(W / 2 + 10, 0.03, 2);
+    const fA = new THREE.Mesh(new THREE.BoxGeometry(padW + 24, 0.08, 0.22), axisMat); fA.position.set(0, 0.03, D / 2 + 11.5);
+    const lA = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, padD + 20), axisMat); lA.position.set(-W / 2 - 10, 0.03, 2);
+    const rA = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.08, padD + 20), axisMat); rA.position.set(W / 2 + 10, 0.03, 2);
     group.add(fA, lA, rA);
 
-    const loader = new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
-    const loadSideMat = (url: string | undefined, label: string, angle: string, planeAspect: number) => {
-      const mat = new THREE.MeshStandardMaterial({ map: createArchitecturalFallbackTexture(label, angle, floors), roughness: 0.58, metalness: 0.06 });
-      if (url) {
-        loader.load(url, (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
-          const img = tex.image as HTMLImageElement | undefined;
-          if (img?.width && img?.height) {
-            const imgAspect = img.width / img.height;
-            if (imgAspect > planeAspect) { const sx = planeAspect / imgAspect; tex.repeat.set(sx, 1); tex.offset.set((1 - sx) / 2, 0); }
-            else { const sy = imgAspect / planeAspect; tex.repeat.set(1, sy); tex.offset.set(0, (1 - sy) / 2); }
-          }
-          mat.map = tex; mat.needsUpdate = true;
-        });
-      }
-      return mat;
-    };
+    // 3. REAL EXTRUDED 3D SILHOUETTE CORE FROM PHOTO'S ROOFLINE PROFILE
+    const coreSilhouette = buildSilhouetteExtrudedCore(W, totalH, D, bp.roofProfile, primaryWallMat, 'front');
+    group.add(coreSilhouette);
 
-    const stuccoMat = new THREE.MeshStandardMaterial({ color: '#F1F5F9', roughness: 0.62, metalness: 0.04 });
-    const darkCharcoalMat = new THREE.MeshStandardMaterial({ color: '#1A2332', roughness: 0.42, metalness: 0.35 });
-    const warmAccentMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.5, metalness: 0.2 });
-    const glassWinMat = new THREE.MeshStandardMaterial({ color: '#67C6E3', roughness: 0.12, metalness: 0.55 });
-    const ledStripMat = new THREE.MeshBasicMaterial({ color: '#FDE68A' });
+    // 4. VOLUMETRIC STEPPED MASSING WINGS (Left, Center, Right depth & height steps from photo!)
+    let maxBlockFrontZ = D / 2 + 0.35;
+    for (const block of bp.massingBlocks) {
+      const bw = Math.max(4, block.wNorm * W);
+      const bh = Math.max(4, (block.yTopNorm - block.yBottomNorm) * totalH);
+      const bd = D * block.depthRatio;
+      const bx = block.xNorm * W;
+      const by = block.yBottomNorm * totalH + bh / 2;
+      const bz = block.zOffsetFt * 0.45;
+      maxBlockFrontZ = Math.max(maxBlockFrontZ, bz + bd / 2);
 
-    const groundH = floors >= 2 ? floorH : totalH;
-    const upperH = floors >= 2 ? totalH - floorH : 0;
+      const blockMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(bw, bh, bd),
+        block.useSecondaryColor ? secondaryWallMat : primaryWallMat
+      );
+      blockMesh.position.set(bx, by, bz);
+      blockMesh.castShadow = true;
+      blockMesh.receiveShadow = true;
+      blockMesh.userData = { drawable: true, buildingSide: 'front', surfaceName: `3D Massing Wing (${block.id})` };
+      group.add(blockMesh);
 
-    const groundCore = new THREE.Mesh(new THREE.BoxGeometry(W - 0.1, groundH, D - 0.1), stuccoMat);
-    groundCore.position.set(0, groundH / 2, 0); groundCore.castShadow = true; groundCore.receiveShadow = true;
-    group.add(groundCore);
-
-    const fPlane = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.8, groundH - 0.4), loadSideMat(scanImages.front, 'Front View', '0°', W / groundH));
-    fPlane.position.set(0, groundH / 2, D / 2 + 0.06); fPlane.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Front Facade (0°)' };
-    const rPlane = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.8, groundH - 0.4), loadSideMat(scanImages.rear, 'Rear View', '180°', W / groundH));
-    rPlane.position.set(0, groundH / 2, -D / 2 - 0.06); rPlane.rotation.y = Math.PI; rPlane.userData = { drawable: true, buildingSide: 'rear', surfaceName: 'Rear Facade (180°)' };
-    const rtPlane = new THREE.Mesh(new THREE.PlaneGeometry(D - 0.8, groundH - 0.4), loadSideMat(scanImages.right, 'Right View', '90°', D / groundH));
-    rtPlane.position.set(W / 2 + 0.06, groundH / 2, 0); rtPlane.rotation.y = Math.PI / 2; rtPlane.userData = { drawable: true, buildingSide: 'right', surfaceName: 'Right Facade (90°)' };
-    const ltPlane = new THREE.Mesh(new THREE.PlaneGeometry(D - 0.8, groundH - 0.4), loadSideMat(scanImages.left, 'Left View', '270°', D / groundH));
-    ltPlane.position.set(-W / 2 - 0.06, groundH / 2, 0); ltPlane.rotation.y = -Math.PI / 2; ltPlane.userData = { drawable: true, buildingSide: 'left', surfaceName: 'Left Facade (270°)' };
-    group.add(fPlane, rPlane, rtPlane, ltPlane);
-
-    const colGeo = new THREE.BoxGeometry(1.1, groundH + 0.2, 1.1);
-    [[-W / 2, -D / 2], [W / 2, -D / 2], [-W / 2, D / 2], [W / 2, D / 2]].forEach(([cx, cz]) => {
-      const col = new THREE.Mesh(colGeo, darkCharcoalMat); col.position.set(cx, groundH / 2, cz); col.castShadow = true; group.add(col);
-    });
-
-    if (floors >= 2) {
-      const balcony = new THREE.Mesh(new THREE.BoxGeometry(W + 3.6, 0.9, 5.0), darkCharcoalMat);
-      balcony.position.set(0, groundH + 0.1, D / 2 + 1.8); balcony.castShadow = true; balcony.receiveShadow = true;
-      balcony.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Floor 1 Front Balcony Slab' };
-      const ledBar = new THREE.Mesh(new THREE.BoxGeometry(W + 2.4, 0.12, 0.2), ledStripMat); ledBar.position.set(0, groundH - 0.38, D / 2 + 3.8);
-      const belt = new THREE.Mesh(new THREE.BoxGeometry(W + 1.4, 0.75, D + 1.4), darkCharcoalMat); belt.position.set(0, groundH + 0.1, 0);
-      group.add(balcony, ledBar, belt);
-
-      const upperW = W - 2.6; const upperD = D - 3.6;
-      const upperCore = new THREE.Mesh(new THREE.BoxGeometry(upperW, upperH, upperD), stuccoMat);
-      upperCore.position.set(0, groundH + upperH / 2 + 0.4, -1.2); upperCore.castShadow = true; upperCore.receiveShadow = true;
-      upperCore.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Upper Floor Architectural Wall' };
-      group.add(upperCore);
-
-      const winW = upperW * 0.36; const winH = Math.min(7.2, upperH * 0.62);
-      for (let i = 0; i < 2; i++) {
-        const wx = (i === 0 ? -1 : 1) * (upperW * 0.24);
-        const wy = groundH + upperH * 0.52 + 0.4;
-        const wz = -1.2 + upperD / 2 + 0.08;
-        const frame = new THREE.Mesh(new THREE.BoxGeometry(winW + 0.6, winH + 0.6, 0.25), darkCharcoalMat); frame.position.set(wx, wy, wz);
-        frame.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Upper Floor Window Frame' };
-        const glass = new THREE.Mesh(new THREE.BoxGeometry(winW, winH, 0.32), glassWinMat); glass.position.set(wx, wy, wz + 0.04);
-        glass.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Upper Floor Window Opening' };
-        const mullion = new THREE.Mesh(new THREE.BoxGeometry(0.18, winH, 0.36), darkCharcoalMat); mullion.position.set(wx, wy, wz + 0.05);
-        mullion.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Upper Floor Window Opening' };
-        group.add(frame, glass, mullion);
-      }
-
-      [-1, 1].forEach((dirSign) => {
-        for (let j = -1; j <= 1; j += 2) {
-          const sx = dirSign * (upperW / 2 + 0.08); const sy = groundH + upperH * 0.52 + 0.4; const sz = -1.2 + j * (upperD * 0.24);
-          const sFrame = new THREE.Mesh(new THREE.BoxGeometry(0.25, winH * 0.85, upperD * 0.32), darkCharcoalMat); sFrame.position.set(sx, sy, sz);
-          const sGlass = new THREE.Mesh(new THREE.BoxGeometry(0.32, winH * 0.78, upperD * 0.28), glassWinMat); sGlass.position.set(sx + dirSign * 0.03, sy, sz);
-          group.add(sFrame, sGlass);
-        }
-      });
-
-      const roofY = groundH + upperH + 0.65;
-      const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(upperW + 2.2, 0.7, upperD + 2.2), scanImages.roof ? loadSideMat(scanImages.roof, 'Roof', 'Top', upperW / upperD) : warmAccentMat);
-      roofDeck.position.set(0, roofY, -1.2); roofDeck.castShadow = true; roofDeck.receiveShadow = true;
-      roofDeck.userData = { drawable: true, buildingSide: 'roof', surfaceName: 'Roof Terrace Deck' };
-      group.add(roofDeck);
-
-      const pH = 1.8;
-      const pF = new THREE.Mesh(new THREE.BoxGeometry(upperW + 2.2, pH, 0.55), stuccoMat); pF.position.set(0, roofY + pH / 2 + 0.2, -1.2 + (upperD + 2.2) / 2 - 0.28);
-      const pR = new THREE.Mesh(new THREE.BoxGeometry(upperW + 2.2, pH, 0.55), stuccoMat); pR.position.set(0, roofY + pH / 2 + 0.2, -1.2 - (upperD + 2.2) / 2 + 0.28);
-      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.55, pH, upperD + 2.2), stuccoMat); pL.position.set(-(upperW + 2.2) / 2 + 0.28, roofY + pH / 2 + 0.2, -1.2);
-      const pRt = new THREE.Mesh(new THREE.BoxGeometry(0.55, pH, upperD + 2.2), stuccoMat); pRt.position.set((upperW + 2.2) / 2 - 0.28, roofY + pH / 2 + 0.2, -1.2);
-      group.add(pF, pR, pL, pRt);
-    } else {
-      const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(W + 1.6, 0.7, D + 1.6), scanImages.roof ? loadSideMat(scanImages.roof, 'Roof', 'Top', W / D) : warmAccentMat);
-      roofDeck.position.set(0, totalH + 0.35, 0); roofDeck.receiveShadow = true;
-      roofDeck.userData = { drawable: true, buildingSide: 'roof', surfaceName: 'Roof Terrace Deck' };
-      group.add(roofDeck);
+      // Subtle architectural plinth & top fascia trim on each wing
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.5, 0.75, bd + 0.5), trimMat);
+      plinth.position.set(bx, 0.375, bz);
+      group.add(plinth);
     }
 
-    const driveway = new THREE.Mesh(new THREE.BoxGeometry(15, 0.14, 14), new THREE.MeshStandardMaterial({ color: '#2B3B54', roughness: 0.78 }));
-    driveway.position.set(0, 0.06, D / 2 + 6.5); driveway.receiveShadow = true;
+    // 5. TRUE 3D DISPLACED & NORMAL-MAPPED RELIEF FACADE (FRONT)
+    const frontMaxZ = maxBlockFrontZ + 0.45;
+    if (bp.frontMaps) {
+      const reliefMesh = buildDisplacedReliefMesh({
+        width: W - 0.3,
+        height: totalH - 0.2,
+        maps: bp.frontMaps,
+        reliefScale: reliefStrength,
+        usePhotoAlbedo,
+        fallbackWallHex: bp.palette.primaryWall,
+        side: 'front',
+        surfaceName: 'Front 3D Reconstructed Facade (0°)',
+      });
+      reliefMesh.position.set(0, totalH / 2, frontMaxZ + 0.35);
+      group.add(reliefMesh);
+    }
+
+    // 6. REAL 3D EXTRUDED ARCHITECTURAL FEATURES ON FRONT (From Detected Openings, Balconies & Columns!)
+    //    - Protruding cantilevered balconies & floor slab belts (wrap around sides too!)
+    for (const bal of bp.balconies) {
+      const bw = Math.max(6, bal.widthNorm * W);
+      const by = bal.yNorm * totalH;
+      const bx = bal.xNorm * W;
+      const slabD = bal.protrusionFt;
+
+      // Front cantilevered balcony slab
+      const slab = new THREE.Mesh(
+        new THREE.BoxGeometry(bw, bal.thicknessFt, slabD + 1.4),
+        trimMat
+      );
+      slab.position.set(bx, by, frontMaxZ + slabD / 2);
+      slab.castShadow = true;
+      slab.receiveShadow = true;
+      slab.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Detected 3D Balcony Slab' };
+      group.add(slab);
+
+      // Wrap-around architectural floor belt across all 4 elevations for 360° cohesion
+      const belt = new THREE.Mesh(new THREE.BoxGeometry(W + 1.8, bal.thicknessFt * 0.82, D + 1.8), trimMat);
+      belt.position.set(0, by, 0);
+      belt.castShadow = true;
+      group.add(belt);
+
+      if (bal.hasLedGlow) {
+        const led = new THREE.Mesh(new THREE.BoxGeometry(bw - 0.8, 0.14, 0.2), ledMat);
+        led.position.set(bx, by - bal.thicknessFt / 2 - 0.06, frontMaxZ + slabD - 0.25);
+        group.add(led);
+      }
+    }
+
+    //    - Protruding 3D architectural columns / pilasters detected from vertical edges in the photo
+    for (const col of bp.columns) {
+      const cx = col.xNorm * W;
+      const ch = Math.max(4, (col.yTopNorm - col.yBottomNorm) * totalH);
+      const cw = Math.max(0.95, col.widthNorm * W);
+      const cy = col.yBottomNorm * totalH + ch / 2;
+
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(cw, ch, col.depthFt), trimMat);
+      pillar.position.set(cx, cy, frontMaxZ + col.depthFt * 0.32);
+      pillar.castShadow = true;
+      pillar.receiveShadow = true;
+      pillar.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Detected 3D Column / Pillar' };
+      group.add(pillar);
+
+      if (bp.style === 'classical_arch') {
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(cw * 1.4, 0.55, col.depthFt * 1.3), secondaryWallMat);
+        cap.position.set(cx, col.yTopNorm * totalH - 0.28, frontMaxZ + col.depthFt * 0.32);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(cw * 1.35, 0.65, col.depthFt * 1.3), secondaryWallMat);
+        base.position.set(cx, 0.32, frontMaxZ + col.depthFt * 0.32);
+        group.add(cap, base);
+      }
+    }
+
+    //    - Real 3D extruded window/door/arch frames & glass at detected coordinates
+    //      (Full prominence in Pure 3D Mode, subtle real 3D frame protrusion in Photo + Relief Mode)
+    for (const op of bp.openings) {
+      const ox = op.xNorm * W;
+      const oy = op.yNorm * totalH;
+      const ow = Math.max(2.4, op.wNorm * W);
+      const oh = Math.max(2.6, op.hNorm * totalH);
+      const unit = build3DArchitecturalOpening({
+        w: ow,
+        h: oh,
+        kind: op.kind,
+        frameMat: trimMat,
+        glassMat,
+        recessMat,
+        side: 'front',
+        surfaceName: `Detected 3D ${op.kind.toUpperCase()} Opening`,
+      });
+      unit.position.set(ox, oy, frontMaxZ + (usePhotoAlbedo ? 0.55 : 0.72));
+      group.add(unit);
+    }
+
+    // 7. COHESIVE 360° RIGHT (90°), REAR (180°), AND LEFT (270°) ELEVATIONS
+    //    If the user uploaded distinct side photos -> full 3D depth-displaced relief mesh!
+    //    Otherwise -> architecturally generated 3D elevations matching the front photo's exact
+    //    palette, floor slabs, roof silhouette, window style, and columns!
+    const buildCohesiveSideElevation = (
+      side: 'right' | 'rear' | 'left',
+      spanW: number,
+      offsetDist: number,
+      rotY: number,
+      sideMaps: SideReliefMaps | null
+    ) => {
+      const sideGroup = new THREE.Group();
+      sideGroup.rotation.y = rotY;
+      const faceZ = offsetDist + 0.55;
+
+      if (sideMaps) {
+        const relief = buildDisplacedReliefMesh({
+          width: spanW - 0.4,
+          height: totalH - 0.2,
+          maps: sideMaps,
+          reliefScale: reliefStrength,
+          usePhotoAlbedo,
+          fallbackWallHex: bp.palette.primaryWall,
+          side,
+          surfaceName: `${side.toUpperCase()} 3D Reconstructed Facade`,
+        });
+        relief.position.set(0, totalH / 2, faceZ + 0.25);
+        sideGroup.add(relief);
+      } else {
+        // Drawable architectural side wall
+        const sideWall = new THREE.Mesh(
+          new THREE.PlaneGeometry(spanW - 0.6, totalH - 0.4),
+          primaryWallMat
+        );
+        sideWall.position.set(0, totalH / 2, faceZ);
+        sideWall.receiveShadow = true;
+        sideWall.userData = { drawable: true, buildingSide: side, surfaceName: `${side.toUpperCase()} Architectural Wall` };
+        sideGroup.add(sideWall);
+
+        // Corner pilasters & mid architectural fin matching front trim
+        const pilGeo = new THREE.BoxGeometry(1.15, totalH, 1.15);
+        [-spanW / 2 + 0.45, spanW / 2 - 0.45].forEach((px) => {
+          const pil = new THREE.Mesh(pilGeo, trimMat);
+          pil.position.set(px, totalH / 2, faceZ + 0.2);
+          pil.castShadow = true;
+          sideGroup.add(pil);
+        });
+
+        // Synthesize matching 3D windows per story on this elevation
+        const colsPerFloor = spanW >= 42 ? 3 : 2;
+        const winKind: 'window' | 'arch' = bp.style === 'classical_arch' ? 'arch' : 'window';
+        const winW = clamp(spanW / (colsPerFloor * 2.1), 4.2, 8.8);
+        const winH = clamp(floorH * 0.54, 4.2, 6.8);
+
+        for (let f = 0; f < floors; f++) {
+          const floorMidY = f * floorH + floorH * 0.54;
+          for (let c = 0; c < colsPerFloor; c++) {
+            const frac = (c + 0.5) / colsPerFloor - 0.5;
+            const wx = frac * (spanW * 0.8);
+            const isRearDoor = side === 'rear' && f === 0 && c === Math.floor(colsPerFloor / 2);
+            const unit = build3DArchitecturalOpening({
+              w: isRearDoor ? 5.2 : winW,
+              h: isRearDoor ? Math.min(8.2, floorH * 0.78) : winH,
+              kind: isRearDoor ? 'door' : winKind,
+              frameMat: trimMat,
+              glassMat,
+              recessMat,
+              side,
+              surfaceName: `${side.toUpperCase()} Floor ${f + 1} ${isRearDoor ? 'Entry Door' : 'Window'}`,
+            });
+            unit.position.set(wx, isRearDoor ? Math.min(8.2, floorH * 0.78) / 2 : floorMidY, faceZ + 0.22);
+            sideGroup.add(unit);
+          }
+
+          // Subtle side Juliet balcony / sun-shade overhang on upper floors for modern/villa styles
+          if (f >= 1 && (bp.style === 'modern_cantilever' || bp.style === 'pitched_villa')) {
+            const shade = new THREE.Mesh(new THREE.BoxGeometry(spanW * 0.74, 0.48, 2.2), secondaryWallMat);
+            shade.position.set(0, f * floorH + 0.2, faceZ + 0.9);
+            shade.castShadow = true;
+            shade.userData = { drawable: true, buildingSide: side, surfaceName: `${side.toUpperCase()} Side Balcony Slab` };
+            sideGroup.add(shade);
+          }
+        }
+      }
+
+      group.add(sideGroup);
+    };
+
+    buildCohesiveSideElevation('right', D, W / 2, Math.PI / 2, bp.rightMaps);
+    buildCohesiveSideElevation('rear', W, D / 2, Math.PI, bp.rearMaps);
+    buildCohesiveSideElevation('left', D, W / 2, -Math.PI / 2, bp.leftMaps);
+
+    // 8. TRUE 3D ROOF GEOMETRY MATCHING DETECTED ROOF TYPE
+    const roofBaseY = totalH + 0.1;
+    if (bp.roofType === 'pitched_gable') {
+      const peakH = Math.max(4.5, totalH * bp.roofPeakRatio);
+      const overhang = 2.4;
+      const halfSpan = W / 2 + overhang;
+      const slopeLen = Math.sqrt(halfSpan * halfSpan + peakH * peakH);
+      const slopeAngle = Math.atan2(peakH, halfSpan);
+
+      const leftSlope = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.65, D + overhang * 2), roofMat);
+      leftSlope.position.set(-halfSpan / 2, roofBaseY + peakH / 2, 0);
+      leftSlope.rotation.z = slopeAngle;
+      leftSlope.castShadow = true;
+      leftSlope.receiveShadow = true;
+      leftSlope.userData = { drawable: true, buildingSide: 'roof', surfaceName: 'Pitched Roof Slope (Left)' };
+
+      const rightSlope = new THREE.Mesh(new THREE.BoxGeometry(slopeLen, 0.65, D + overhang * 2), roofMat);
+      rightSlope.position.set(halfSpan / 2, roofBaseY + peakH / 2, 0);
+      rightSlope.rotation.z = -slopeAngle;
+      rightSlope.castShadow = true;
+      rightSlope.receiveShadow = true;
+      rightSlope.userData = { drawable: true, buildingSide: 'roof', surfaceName: 'Pitched Roof Slope (Right)' };
+
+      // Triangular gable infill front & rear
+      const gableShape = new THREE.Shape();
+      gableShape.moveTo(-W / 2, 0);
+      gableShape.lineTo(W / 2, 0);
+      gableShape.lineTo(0, peakH);
+      gableShape.closePath();
+      const gableGeo = new THREE.ExtrudeGeometry(gableShape, { depth: D, bevelEnabled: false });
+      gableGeo.translate(0, 0, -D / 2);
+      const gableMesh = new THREE.Mesh(gableGeo, primaryWallMat);
+      gableMesh.position.y = roofBaseY;
+      gableMesh.castShadow = true;
+
+      const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.75, D + overhang * 2.1), trimMat);
+      ridge.position.set(0, roofBaseY + peakH + 0.15, 0);
+      group.add(leftSlope, rightSlope, gableMesh, ridge);
+    } else if (bp.roofType === 'hip_sloped') {
+      const peakH = Math.max(4.0, totalH * Math.max(0.18, bp.roofPeakRatio));
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(Math.SQRT1_2, peakH, 4), roofMat);
+      cone.rotation.y = Math.PI / 4;
+      cone.scale.set(W + 4.2, 1, D + 4.2);
+      cone.position.set(0, roofBaseY + peakH / 2, 0);
+      cone.castShadow = true;
+      cone.receiveShadow = true;
+      cone.userData = { drawable: true, buildingSide: 'roof', surfaceName: 'Sloped Hip Roof' };
+      group.add(cone);
+    } else {
+      // Stepped / Classical / Flat Modern Roof with real parapet + cornice + rooftop stair mumty
+      const roofDeck = new THREE.Mesh(new THREE.BoxGeometry(W + 1.8, 0.65, D + 1.8), roofMat);
+      roofDeck.position.set(0, roofBaseY + 0.2, 0);
+      roofDeck.castShadow = true;
+      roofDeck.receiveShadow = true;
+      roofDeck.userData = { drawable: true, buildingSide: 'roof', surfaceName: 'Roof Terrace Deck' };
+      group.add(roofDeck);
+
+      if (bp.roofType === 'classical_cornice') {
+        const cornice = new THREE.Mesh(new THREE.BoxGeometry(W + 3.2, 0.9, D + 3.2), secondaryWallMat);
+        cornice.position.set(0, roofBaseY + 0.5, 0);
+        const capCrown = new THREE.Mesh(new THREE.BoxGeometry(W + 3.8, 0.45, D + 3.8), trimMat);
+        capCrown.position.set(0, roofBaseY + 1.1, 0);
+        group.add(cornice, capCrown);
+      }
+
+      // Perimeter parapet walls
+      const pH = 2.0;
+      const pF = new THREE.Mesh(new THREE.BoxGeometry(W + 1.8, pH, 0.6), primaryWallMat); pF.position.set(0, roofBaseY + pH / 2 + 0.35, (D + 1.8) / 2 - 0.3);
+      const pR = new THREE.Mesh(new THREE.BoxGeometry(W + 1.8, pH, 0.6), primaryWallMat); pR.position.set(0, roofBaseY + pH / 2 + 0.35, -(D + 1.8) / 2 + 0.3);
+      const pL = new THREE.Mesh(new THREE.BoxGeometry(0.6, pH, D + 1.8), primaryWallMat); pL.position.set(-(W + 1.8) / 2 + 0.3, roofBaseY + pH / 2 + 0.35, 0);
+      const pRt = new THREE.Mesh(new THREE.BoxGeometry(0.6, pH, D + 1.8), primaryWallMat); pRt.position.set((W + 1.8) / 2 - 0.3, roofBaseY + pH / 2 + 0.35, 0);
+      group.add(pF, pR, pL, pRt);
+
+      // Rooftop architectural tower / mumty positioned over tallest detected wing
+      const tallestBlock = [...bp.massingBlocks].sort((a, b) => b.yTopNorm - a.yTopNorm)[0];
+      if (tallestBlock && bp.roofType === 'flat_stepped') {
+        const mumtyW = Math.max(8, W * 0.28);
+        const mumtyD = Math.max(8, D * 0.32);
+        const mumtyH = Math.max(3.6, floorH * 0.42);
+        const mumty = new THREE.Mesh(new THREE.BoxGeometry(mumtyW, mumtyH, mumtyD), secondaryWallMat);
+        mumty.position.set(tallestBlock.xNorm * W * 0.7, roofBaseY + mumtyH / 2 + 0.45, -D * 0.12);
+        mumty.castShadow = true;
+        const mumtyCap = new THREE.Mesh(new THREE.BoxGeometry(mumtyW + 1.2, 0.5, mumtyD + 1.2), trimMat);
+        mumtyCap.position.set(tallestBlock.xNorm * W * 0.7, roofBaseY + mumtyH + 0.7, -D * 0.12);
+        group.add(mumty, mumtyCap);
+      }
+    }
+
+    // 9. ENTRANCE DRIVEWAY & PERIMETER BOUNDARY WALL (Aligned to Photo's Detected Entrance!)
+    const gateW = Math.max(10, Math.min(W * 0.55, W * bp.entranceWidthNorm));
+    const gateCenterX = bp.entranceXNorm * W * 0.5;
+    const driveway = new THREE.Mesh(
+      new THREE.BoxGeometry(gateW + 1.5, 0.16, 13),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(bp.palette.accentTrim), roughness: 0.75 })
+    );
+    driveway.position.set(gateCenterX, 0.06, D / 2 + 6.4);
+    driveway.receiveShadow = true;
     driveway.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Front Entrance Driveway' };
     group.add(driveway);
 
-    const wallSpan = Math.max(8, (W - 15) / 2); const wallCenterX = 7.5 + wallSpan / 2;
-    const lW = new THREE.Mesh(new THREE.BoxGeometry(wallSpan, 3.6, 0.9), stuccoMat); lW.position.set(-wallCenterX, 1.8, D / 2 + 10); lW.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Front Boundary Wall (Left)' };
-    const lC = new THREE.Mesh(new THREE.BoxGeometry(wallSpan + 0.3, 0.28, 1.15), darkCharcoalMat); lC.position.set(-wallCenterX, 3.74, D / 2 + 10);
-    const rW = new THREE.Mesh(new THREE.BoxGeometry(wallSpan, 3.6, 0.9), stuccoMat); rW.position.set(wallCenterX, 1.8, D / 2 + 10); rW.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Front Boundary Wall (Right)' };
-    const rC = new THREE.Mesh(new THREE.BoxGeometry(wallSpan + 0.3, 0.28, 1.15), darkCharcoalMat); rC.position.set(wallCenterX, 3.74, D / 2 + 10);
-    group.add(lW, lC, rW, rC);
-  }, [scanImages, calibration]);
+    if (bp.hasBoundaryWall) {
+      const wallZ = D / 2 + 9.5;
+      const wallH = 3.8;
+      const leftEdge = -W / 2 - 4;
+      const rightEdge = W / 2 + 4;
+      const gateLeft = gateCenterX - gateW / 2;
+      const gateRight = gateCenterX + gateW / 2;
+
+      const leftSpan = Math.max(0, gateLeft - leftEdge);
+      const rightSpan = Math.max(0, rightEdge - gateRight);
+
+      if (leftSpan > 2) {
+        const lcx = leftEdge + leftSpan / 2;
+        const lW = new THREE.Mesh(new THREE.BoxGeometry(leftSpan, wallH, 0.95), primaryWallMat);
+        lW.position.set(lcx, wallH / 2, wallZ);
+        lW.castShadow = true; lW.receiveShadow = true;
+        lW.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Front Boundary Wall (Left)' };
+        const lC = new THREE.Mesh(new THREE.BoxGeometry(leftSpan + 0.3, 0.3, 1.2), trimMat);
+        lC.position.set(lcx, wallH + 0.15, wallZ);
+        group.add(lW, lC);
+      }
+
+      if (rightSpan > 2) {
+        const rcx = gateRight + rightSpan / 2;
+        const rW = new THREE.Mesh(new THREE.BoxGeometry(rightSpan, wallH, 0.95), primaryWallMat);
+        rW.position.set(rcx, wallH / 2, wallZ);
+        rW.castShadow = true; rW.receiveShadow = true;
+        rW.userData = { drawable: true, buildingSide: 'front', surfaceName: 'Front Boundary Wall (Right)' };
+        const rC = new THREE.Mesh(new THREE.BoxGeometry(rightSpan + 0.3, 0.3, 1.2), trimMat);
+        rC.position.set(rcx, wallH + 0.15, wallZ);
+        group.add(rW, rC);
+      }
+    }
+  }, [activeBlueprint, calibration, displayMode, reliefStrength]);
 
   useEffect(() => {
     const fabGroup = fabricationsGroupRef.current;
     if (!fabGroup) return;
+    disposeObjectTree(fabGroup);
     while (fabGroup.children.length > 0) fabGroup.remove(fabGroup.children[0]);
     lines.forEach((line) => fabGroup.add(buildFabrication3DGroup(line, line.id === selectedLineId)));
   }, [lines, selectedLineId]);
@@ -567,36 +1076,84 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
 
   return (
     <div ref={wrapperRef} className={`bg-[#070D19] border border-slate-700/80 rounded-2xl overflow-hidden flex flex-col shadow-2xl ${isFullscreen ? 'fixed inset-0 z-50 rounded-none' : ''}`}>
+      {/* TOP TOOLBAR */}
       <div className="px-3 sm:px-4 py-2.5 bg-[#0D1628] border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" onClick={() => setToolMode('rotate')} className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${toolMode === 'rotate' ? 'bg-[#F5C542] text-[#070C15] shadow-md shadow-amber-500/20' : 'bg-[#142038] text-slate-300 border border-slate-700 hover:border-[#F5C542]/50'}`}>
+          <button type="button" onClick={() => setToolMode('rotate')} className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${toolMode === 'rotate' ? 'bg-[#F5C542] text-[#070C15] shadow-md shadow-amber-500/20' : 'bg-[#142038] text-slate-300 border border-slate-700 hover:border-[#F5C542]/50'}`}>
             <Rotate3d className="w-3.5 h-3.5" /><span>360° Rotate</span>
           </button>
-          <button type="button" onClick={() => setToolMode('draw')} className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${toolMode === 'draw' ? 'bg-[#F5C542] text-[#070C15] shadow-md shadow-amber-500/20' : 'bg-[#142038] text-slate-300 border border-slate-700 hover:border-[#F5C542]/50'}`}>
+          <button type="button" onClick={() => setToolMode('draw')} className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer ${toolMode === 'draw' ? 'bg-[#F5C542] text-[#070C15] shadow-md shadow-amber-500/20' : 'bg-[#142038] text-slate-300 border border-slate-700 hover:border-[#F5C542]/50'}`}>
             <PenTool className="w-3.5 h-3.5" /><span>Draw Line</span>
           </button>
-          <div className="h-5 w-px bg-slate-700/80 mx-1 hidden sm:block" />
-          <button type="button" onClick={onUndoLine} disabled={lines.length === 0} className="px-2.5 py-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-300 hover:text-white disabled:opacity-40 text-xs flex items-center gap-1"><Undo2 className="w-3.5 h-3.5" /><span className="hidden md:inline">Undo</span></button>
-          <button type="button" onClick={onDeleteSelectedLine} disabled={!selectedLineId} className="px-2.5 py-1.5 rounded-lg bg-[#142038] border border-slate-700 text-red-300 hover:bg-red-500/20 disabled:opacity-40 text-xs flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /><span className="hidden md:inline">Delete</span></button>
-          <button type="button" onClick={onClearAllLines} disabled={lines.length === 0} className="px-2.5 py-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-300 hover:text-amber-300 disabled:opacity-40 text-xs flex items-center gap-1"><Eraser className="w-3.5 h-3.5" /><span className="hidden lg:inline">Clear All</span></button>
+          <div className="h-5 w-px bg-slate-700/80 mx-0.5 hidden sm:block" />
+
+          {/* 3D MODEL DISPLAY MODE SWITCHER */}
+          <button
+            type="button"
+            onClick={() => setDisplayMode((m) => (m === 'photo_relief' ? 'pure_3d' : 'photo_relief'))}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
+              displayMode === 'pure_3d'
+                ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200 hover:border-[#F5C542]'
+            }`}
+            title="Switch between Photo-Mapped 3D Relief and Pure Constructed 3D Architecture"
+          >
+            {displayMode === 'pure_3d' ? <Box className="w-3.5 h-3.5" /> : <Layers className="w-3.5 h-3.5" />}
+            <span>{displayMode === 'pure_3d' ? 'Pure 3D Geometry' : 'Photo + 3D Relief'}</span>
+          </button>
+
+          {/* 3D DEPTH RELIEF SLIDER */}
+          <div className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#142038] border border-slate-700 text-[10px] text-slate-300 font-mono">
+            <Sliders className="w-3 h-3 text-[#F5C542]" />
+            <span>3D Depth</span>
+            <input
+              type="range"
+              min={0.5}
+              max={2.6}
+              step={0.1}
+              value={reliefStrength}
+              onChange={(e) => setReliefStrength(Number(e.target.value))}
+              className="w-16 accent-[#F5C542] cursor-pointer"
+            />
+            <span className="text-[#F5C542] font-bold">{reliefStrength.toFixed(1)}ft</span>
+          </div>
+
+          <div className="h-5 w-px bg-slate-700/80 mx-0.5 hidden sm:block" />
+          <button type="button" onClick={onUndoLine} disabled={lines.length === 0} className="px-2 py-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-300 hover:text-white disabled:opacity-40 text-xs flex items-center gap-1 cursor-pointer"><Undo2 className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={onDeleteSelectedLine} disabled={!selectedLineId} className="px-2 py-1.5 rounded-lg bg-[#142038] border border-slate-700 text-red-300 hover:bg-red-500/20 disabled:opacity-40 text-xs flex items-center gap-1 cursor-pointer"><Trash2 className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={onClearAllLines} disabled={lines.length === 0} className="px-2 py-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-300 hover:text-amber-300 disabled:opacity-40 text-xs flex items-center gap-1 cursor-pointer"><Eraser className="w-3.5 h-3.5" /></button>
         </div>
 
         <div className="flex flex-wrap items-center gap-1">
           {([{ id: 'front', label: 'Front (0°)' }, { id: 'right', label: 'Right (90°)' }, { id: 'rear', label: 'Rear (180°)' }, { id: 'left', label: 'Left (270°)' }, { id: 'roof', label: 'Roof / Top' }] as const).map((v) => (
-            <button key={v.id} type="button" onClick={() => moveCameraToView(v.id)} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${activeView === v.id ? 'bg-[#F5C542]/20 border border-[#F5C542] text-[#F5C542]' : 'bg-[#121D33] border border-slate-700/80 text-slate-300 hover:text-white'}`}>
+            <button key={v.id} type="button" onClick={() => moveCameraToView(v.id)} className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${activeView === v.id ? 'bg-[#F5C542]/20 border border-[#F5C542] text-[#F5C542]' : 'bg-[#121D33] border border-slate-700/80 text-slate-300 hover:text-white'}`}>
               {v.label}
             </button>
           ))}
           <div className="h-5 w-px bg-slate-700/80 mx-0.5 hidden sm:block" />
-          <button type="button" onClick={() => handleZoom(0.82)} title="Zoom In" className="p-1.5 rounded-lg bg-[#121D33] border border-slate-700 text-slate-300 hover:text-white"><ZoomIn className="w-3.5 h-3.5" /></button>
-          <button type="button" onClick={() => handleZoom(1.22)} title="Zoom Out" className="p-1.5 rounded-lg bg-[#121D33] border border-slate-700 text-slate-300 hover:text-white"><ZoomOut className="w-3.5 h-3.5" /></button>
-          <button type="button" onClick={() => moveCameraToView('iso')} title="Reset Camera" className="p-1.5 rounded-lg bg-[#121D33] border border-slate-700 text-slate-300 hover:text-[#F5C542]"><RotateCcw className="w-3.5 h-3.5" /></button>
-          <button type="button" onClick={toggleFullscreen} title="Fullscreen Mode" className="p-1.5 rounded-lg bg-[#121D33] border border-slate-700 text-slate-300 hover:text-[#F5C542]">{isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}</button>
+          <button type="button" onClick={() => handleZoom(0.82)} title="Zoom In" className="p-1.5 rounded-lg bg-[#121D33] border border-slate-700 text-slate-300 hover:text-white cursor-pointer"><ZoomIn className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => handleZoom(1.22)} title="Zoom Out" className="p-1.5 rounded-lg bg-[#121D33] border border-slate-700 text-slate-300 hover:text-white cursor-pointer"><ZoomOut className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={() => moveCameraToView('iso')} title="Reset Camera" className="p-1.5 rounded-lg bg-[#121D33] border border-slate-700 text-slate-300 hover:text-[#F5C542] cursor-pointer"><RotateCcw className="w-3.5 h-3.5" /></button>
+          <button type="button" onClick={toggleFullscreen} title="Fullscreen Mode" className="p-1.5 rounded-lg bg-[#121D33] border border-slate-700 text-slate-300 hover:text-[#F5C542] cursor-pointer">{isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}</button>
         </div>
       </div>
 
-      <div className={`relative w-full ${isFullscreen ? 'flex-1' : 'h-[430px] sm:h-[520px] lg:h-[560px]'}`}>
+      {/* 3D VIEWPORT */}
+      <div className={`relative w-full ${isFullscreen ? 'flex-1' : 'h-[440px] sm:h-[530px] lg:h-[570px]'}`}>
         <div ref={mountRef} className={`w-full h-full ${toolMode === 'draw' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'}`} />
+
+        {isBuildingMesh && (
+          <div className="absolute inset-0 z-20 bg-[#070D19]/75 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 text-center p-4">
+            <Sparkles className="w-7 h-7 text-[#F5C542] animate-spin" />
+            <div className="text-sm font-heading font-black text-white uppercase tracking-wider">
+              Extracting Structure &amp; Building 3D Geometry...
+            </div>
+            <p className="text-[11px] text-slate-300 font-mono">
+              Computing roofline silhouette, depth relief map, normal map, openings &amp; 360° elevations
+            </p>
+          </div>
+        )}
+
         <div className="pointer-events-none absolute top-3 inset-x-3 flex items-start justify-between gap-3">
           <div className="flex flex-col gap-1.5 min-w-0 max-w-full sm:max-w-[62%]">
             <div className="px-3 py-2 rounded-xl bg-[#0B1324]/90 backdrop-blur-md border border-slate-700/80 text-xs text-slate-100 flex items-center gap-2 shadow-lg">
@@ -608,10 +1165,10 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
                     {liveHoverFeet !== null && <span className="ml-2 px-2 py-0.5 rounded bg-[#F5C542] text-[#070C15] font-mono font-bold">{formatFeetAndInches(liveHoverFeet)} ({liveHoverFeet.toFixed(1)} ft)</span>}
                   </span>
                 ) : (
-                  <span className="leading-snug"><strong className="text-[#F5C542]">Draw Line Ready ({activeProductLabel}):</strong> Click start &amp; end points on any facade, balcony, or wall.</span>
+                  <span className="leading-snug"><strong className="text-[#F5C542]">Draw Line Ready ({activeProductLabel}):</strong> Click start &amp; end points on any reconstructed 3D wall, balcony, or entrance.</span>
                 )
               ) : (
-                <span className="leading-snug"><strong className="text-white">360° Interactive View:</strong> Drag to rotate • Scroll to zoom • Click any item to edit.</span>
+                <span className="leading-snug"><strong className="text-white">360° Reconstructed 3D Model:</strong> Drag to orbit all 4 sides • Scroll to zoom • Click any steel item to edit.</span>
               )}
             </div>
             {toolMode === 'draw' && hoverSurfaceLabel && (
@@ -620,14 +1177,44 @@ export const Building3DViewer: React.FC<Building3DViewerProps> = ({
           </div>
           <div className="hidden sm:flex flex-col items-end gap-1.5 shrink-0">
             <div className={`px-3 py-1.5 rounded-lg backdrop-blur-md border text-[10px] font-mono font-bold uppercase tracking-wider flex items-center gap-1.5 ${isCalibrated ? 'bg-emerald-950/85 border-emerald-500/40 text-emerald-300' : 'bg-amber-950/85 border-amber-500/40 text-amber-300'}`}>
-              {isCalibrated ? <><CheckCircle2 className="w-3.5 h-3.5" /><span>Calibrated Scale ({calibration.buildingWidthFt}ft × {calibration.buildingDepthFt}ft)</span></> : <><AlertCircle className="w-3.5 h-3.5" /><span>Textured Architectural Preview (Approx.)</span></>}
+              {isCalibrated ? <><CheckCircle2 className="w-3.5 h-3.5" /><span>Calibrated ({calibration.buildingWidthFt}ft × {calibration.buildingDepthFt}ft)</span></> : <><AlertCircle className="w-3.5 h-3.5" /><span>Approx 3D Preview</span></>}
             </div>
             <div className="px-2.5 py-1 rounded-md bg-black/70 border border-slate-700/70 text-[10px] font-mono text-slate-300 flex items-center gap-1.5">
-              <Compass className="w-3 h-3 text-[#F5C542]" /><span>{lines.length} {lines.length === 1 ? 'Fabrication Line' : 'Fabrication Lines'} Placed</span>
+              <Compass className="w-3 h-3 text-[#F5C542]" /><span>{lines.length} {lines.length === 1 ? 'Fabrication Line' : 'Fabrication Lines'}</span>
             </div>
           </div>
         </div>
       </div>
+
+      {/* LIVE RECONSTRUCTED 3D STRUCTURE TELEMETRY STRIP */}
+      {activeBlueprint && (
+        <div className="px-3.5 py-2 bg-[#0A1222] border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+          <div className="flex flex-wrap items-center gap-2 text-slate-300">
+            <span className="px-2 py-0.5 rounded bg-[#F5C542]/15 border border-[#F5C542]/40 text-[#F5C542] font-bold uppercase">
+              {activeBlueprint.styleLabel}
+            </span>
+            <span className="text-slate-400">Roof: <strong className="text-white">{activeBlueprint.roofLabel}</strong></span>
+            <span className="text-slate-600">•</span>
+            <span className="text-slate-400">Detected: <strong className="text-emerald-300">{activeBlueprint.openings.length} Openings</strong>, <strong className="text-emerald-300">{activeBlueprint.balconies.length} Balconies</strong>, <strong className="text-emerald-300">{activeBlueprint.columns.length} Pillars</strong></span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-500">Extracted Palette:</span>
+            {[
+              { label: 'Wall', hex: activeBlueprint.palette.primaryWall },
+              { label: 'Secondary', hex: activeBlueprint.palette.secondaryWall },
+              { label: 'Trim', hex: activeBlueprint.palette.accentTrim },
+              { label: 'Roof', hex: activeBlueprint.palette.roofColor },
+            ].map((sw) => (
+              <span
+                key={sw.label}
+                title={`${sw.label}: ${sw.hex}`}
+                className="w-3.5 h-3.5 rounded-sm border border-white/25 inline-block"
+                style={{ backgroundColor: sw.hex }}
+              />
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

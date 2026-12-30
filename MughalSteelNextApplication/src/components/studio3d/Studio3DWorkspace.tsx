@@ -4,7 +4,7 @@ import { Link } from '@/lib/router';
 import {
   Camera, PenTool, ShoppingCart, MessageCircle, Save, CheckCircle2, Sliders,
   Trash2, Calculator, AlertTriangle, ExternalLink, Search, Layers, ShieldCheck,
-  ChevronDown, Sparkles,
+  ChevronDown, Sparkles, Ruler,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useCart } from '../../context/CartContext';
@@ -22,6 +22,15 @@ import {
 import { BuildingScannerPanel } from './BuildingScannerPanel';
 import { Building3DViewer, type StudioToolMode } from './Building3DViewer';
 import { CameraTo3DAgentPanel, type AIReconstructedZone } from './CameraTo3DAgentPanel';
+import { ARRulerStudio } from './ARRulerStudio';
+import type { Photo3DBlueprint } from '../../utils/photoTo3DReconstructor';
+import {
+  formatArea,
+  formatLength,
+  formatVolume,
+  measurementToFabricationDimsFt,
+  type ARMeasurement,
+} from '../../utils/arRulerEngine';
 
 interface Studio3DWorkspaceProps {
   initialProduct?: Product | null;
@@ -36,7 +45,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
   const { user } = useAuth();
   const { formatPrice } = useCurrency();
 
-  const [activeStep, setActiveStep] = useState<'scan' | 'viewer'>('viewer');
+  const [activeStep, setActiveStep] = useState<'aruler' | 'scan' | 'viewer'>('aruler');
   const [toolMode, setToolMode] = useState<StudioToolMode>('draw');
 
   const [scanImages, setScanImages] = useState<BuildingScanImages>({
@@ -50,6 +59,8 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     buildingWidthFt: 44, buildingDepthFt: 40, floorCount: 2, floorHeightFt: 11,
     referenceMode: 'known_reference', referenceNote: 'Standard 44ft front elevation calibration',
   });
+  const [reconstructedBlueprint, setReconstructedBlueprint] = useState<Photo3DBlueprint | null>(null);
+  const [hasCustomUploadedModel, setHasCustomUploadedModel] = useState<boolean>(false);
 
   const [activeCategoryId, setActiveCategoryId] = useState<string>('front_gate');
   const [openCategoryDropdownId, setOpenCategoryDropdownId] = useState<string | null>(null);
@@ -97,7 +108,7 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
   }, [activeCategoryId, activeProduct?.id]);
 
   useEffect(() => {
-    if (lines.length > 0 || products.length === 0) return;
+    if (hasCustomUploadedModel || lines.length > 0 || products.length === 0) return;
     const gateProduct = products.find((p) => `${p.item} ${p.name}`.toLowerCase().includes('gate')) || products[0];
     const railingProduct = products.find((p) => `${p.item} ${p.name}`.toLowerCase().includes('railing')) || products[1] || products[0];
     const halfD = calibration.buildingDepthFt / 2;
@@ -157,9 +168,10 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     if (!chosenProduct) return;
 
     const halfW = zone.defaultWidthFt / 2;
+    const centerX = zone.xOffsetFt || 0;
     const newLine = computeStudioLine({
-      start: { x: -halfW, y: zone.yOffsetFt, z: zone.zOffsetFt },
-      end: { x: halfW, y: zone.yOffsetFt, z: zone.zOffsetFt },
+      start: { x: centerX - halfW, y: zone.yOffsetFt, z: zone.zOffsetFt },
+      end: { x: centerX + halfW, y: zone.yOffsetFt, z: zone.zOffsetFt },
       buildingSide: zone.buildingSide,
       surfaceName: zone.label,
       product: chosenProduct,
@@ -242,6 +254,73 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
     showToast(`Placed ${newLine.productCode} (${formatFeetAndInches(newLine.calibratedLengthFt)}) — ${formatPrice(newLine.estimatedPrice, true)}`);
   };
 
+  const handleApplyARulerMeasurement = (measurement: ARMeasurement) => {
+    if (!activeProduct) return;
+    const dims = measurementToFabricationDimsFt(measurement);
+    const widthFt = Math.max(0.1, Number(dims.widthFt.toFixed(2)));
+    const heightFt = Math.max(0.1, Number((measurement.mode === 'line' ? customHeightFt : dims.heightFt).toFixed(2)));
+    const halfD = calibration.buildingDepthFt / 2;
+    const halfW = widthFt / 2;
+
+    const newLine = computeStudioLine({
+      start: { x: -halfW, y: 0, z: halfD + 10 },
+      end: { x: halfW, y: 0, z: halfD + 10 },
+      buildingSide: 'front',
+      surfaceName: `ARuler ${measurement.label} (${widthFt}ft × ${heightFt}ft • ${measurement.plane.toUpperCase()})`,
+      product: activeProduct,
+      materialName: activeMaterial,
+      gaugeLabel: activeGauge,
+      coating: activeCoating,
+      heightFt,
+      quantity: 1,
+      calibration,
+      model3DTypeOverride: (activeCategoryId as Fabrication3DModelType) || inferModel3DType(activeProduct),
+    });
+
+    setLines((prev) => [...prev, newLine]);
+    setSelectedLineId(newLine.id);
+    showToast(
+      `ARuler added ${newLine.productCode} (${formatFeetAndInches(newLine.calibratedLengthFt)} × ${newLine.heightFt}ft = ${newLine.areaSqFt} sq.ft) — ${formatPrice(newLine.estimatedPrice, true)}`
+    );
+  };
+
+  const handleARulerWhatsApp = (measurement: ARMeasurement) => {
+    const dims = measurementToFabricationDimsFt(measurement);
+    const areaSqFt = Math.max(0.1, Number(dims.sqFt.toFixed(2)));
+    const rate = activeProduct?.pricePerSqFt || 2500;
+    const estPKR = Math.round(areaSqFt * rate);
+
+    let msg = `*MUGHAL STEEL — ARULER PRO 3D PRECISION QUOTE*\n\n`;
+    msg += `*Measurement Mode:* ${measurement.label} (${measurement.plane.toUpperCase()} Plane)\n`;
+    msg += `*Exact Dimensions (ft):* ${dims.widthFt.toFixed(2)}ft × ${dims.heightFt.toFixed(2)}ft`;
+    if (measurement.mode === 'box_3d') {
+      msg += ` × Depth ${dims.depthFt.toFixed(2)}ft`;
+    }
+    msg += `\n`;
+    if (measurement.mode === 'area_2d') {
+      msg += `*2D Perimeter (P):* ${formatLength(measurement.perimeterM, 'cm')} (${formatLength(measurement.perimeterM, 'mm')})\n`;
+      msg += `*2D Surface Area (S):* ${formatArea(measurement.surfaceAreaM2, 'cm')} (${areaSqFt} sq.ft)\n`;
+      msg += `*Squareness Diagonal:* ${formatLength(measurement.diagonalM, 'cm')}\n`;
+    } else if (measurement.mode === 'box_3d') {
+      msg += `*3D Box Perimeter (P):* ${formatLength(measurement.perimeterM, 'cm')}\n`;
+      msg += `*3D Surface Area (S):* ${formatArea(measurement.surfaceAreaM2, 'cm')}\n`;
+      msg += `*3D Height/Depth (H):* ${formatLength(measurement.heightM, 'cm')}\n`;
+      msg += `*3D Volume (V):* ${formatVolume(measurement.volumeM3, 'cm')}\n`;
+    } else if (measurement.mode === 'height') {
+      msg += `*Vertical Height:* ${formatLength(measurement.heightM, 'm')} (${dims.heightFt.toFixed(2)}ft)\n`;
+    } else {
+      msg += `*Measured Length:* ${formatLength(measurement.widthM, 'cm')} (${dims.widthFt.toFixed(2)}ft)\n`;
+    }
+    if (activeProduct) {
+      msg += `\n*Selected Product:* ${activeProduct.productCode} — ${activeProduct.name}\n`;
+      msg += `*Material:* ${activeMaterial} | *Gauge:* ${activeGauge} | *Coating:* ${activeCoating}\n`;
+      msg += `*Est. Fabrication Cost:* Rs. ${estPKR.toLocaleString()} (${areaSqFt} sq.ft @ Rs. ${rate.toLocaleString()}/sq.ft)\n`;
+    }
+    msg += `\n*Customer:* ${customerName || 'Client'} | ${customerPhone || 'To be confirmed'} (${customerCity})\n`;
+    msg += `Measured via Mughal Steel ARuler Pro 3D: ${window.location.origin}/try-at-home`;
+    window.open(getWhatsAppUrl(msg), '_blank');
+  };
+
   const updateSelectedLine = (patch: Partial<Studio3DLine>) => {
     if (!selectedLineId) return;
     setLines((prev) => prev.map((l) => (l.id === selectedLineId ? recalculateStudioLine(l, products, calibration, patch) : l)));
@@ -304,10 +383,13 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setActiveStep('scan')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${activeStep === 'scan' ? 'bg-[#F5C542] text-[#070C15] shadow-lg' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
+            <button type="button" onClick={() => setActiveStep('aruler')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${activeStep === 'aruler' ? 'bg-[#F5C542] text-[#070C15] shadow-lg shadow-amber-500/20' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
+              <Ruler className="w-4 h-4" /><span>ARuler Live 3D Measure</span>
+            </button>
+            <button type="button" onClick={() => setActiveStep('scan')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${activeStep === 'scan' ? 'bg-[#F5C542] text-[#070C15] shadow-lg' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
               <Camera className="w-4 h-4" /><span>Step A: 360° Camera Scan ({capturedSidesCount}/4)</span>
             </button>
-            <button type="button" onClick={() => setActiveStep('viewer')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all ${activeStep === 'viewer' ? 'bg-[#F5C542] text-[#070C15] shadow-lg' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
+            <button type="button" onClick={() => setActiveStep('viewer')} className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${activeStep === 'viewer' ? 'bg-[#F5C542] text-[#070C15] shadow-lg' : 'bg-[#121D33] text-slate-200 border border-slate-700 hover:border-[#F5C542]/50'}`}>
               <PenTool className="w-4 h-4" /><span>Step B &amp; C: 360° View &amp; Draw Lines</span>
             </button>
           </div>
@@ -321,32 +403,76 @@ export const Studio3DWorkspace: React.FC<Studio3DWorkspaceProps> = ({ initialPro
       )}
 
       {activeStep === 'scan' ? (
-        <BuildingScannerPanel scanImages={scanImages} setScanImages={setScanImages} calibration={calibration} setCalibration={setCalibration} onBuild3DModel={() => setActiveStep('viewer')} />
+        <BuildingScannerPanel
+          scanImages={scanImages}
+          setScanImages={(updater) => {
+            setReconstructedBlueprint(null);
+            setHasCustomUploadedModel(true);
+            setScanImages(updater);
+          }}
+          calibration={calibration}
+          setCalibration={setCalibration}
+          onBuild3DModel={() => {
+            setReconstructedBlueprint(null);
+            setHasCustomUploadedModel(true);
+            setLines([]);
+            setSelectedLineId(null);
+            setToolMode('rotate');
+            setActiveStep('viewer');
+          }}
+        />
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           <div className="xl:col-span-8 space-y-4">
-            <CameraTo3DAgentPanel
-              products={products}
-              calibration={calibration}
-              onModelReady={(newImages, newCal, _zones, msg) => {
-                setScanImages(newImages);
-                setCalibration(newCal);
-                setActiveStep('viewer');
-                showToast(msg);
-              }}
-              onQuickPlaceZone={handleAIPlaceZone}
-              onRunAgentCommand={handleAIAgentCommand}
-            />
+            {activeStep === 'aruler' ? (
+              <ARRulerStudio
+                activeProductLabel={
+                  activeProduct
+                    ? `${activeProduct.productCode} — ${activeProduct.name}`
+                    : QUICK_FABRICATION_CATEGORIES.find((c) => c.id === activeCategoryId)?.label || 'Fabrication Item'
+                }
+                activeRatePerSqFt={activeProduct?.pricePerSqFt || 2500}
+                onApplyMeasurement={handleApplyARulerMeasurement}
+                onSendSnapshotWhatsApp={handleARulerWhatsApp}
+              />
+            ) : (
+              <>
+                <CameraTo3DAgentPanel
+                  products={products}
+                  calibration={calibration}
+                  onModelReady={(newImages, newCal, _zones, msg, newBlueprint) => {
+                    setHasCustomUploadedModel(true);
+                    setReconstructedBlueprint(newBlueprint);
+                    setScanImages(newImages);
+                    setCalibration(newCal);
+                    setLines([]);
+                    setSelectedLineId(null);
+                    setToolMode('rotate');
+                    setActiveStep('viewer');
+                    showToast(msg);
+                  }}
+                  onQuickPlaceZone={handleAIPlaceZone}
+                  onRunAgentCommand={handleAIAgentCommand}
+                />
 
-            <Building3DViewer
-              scanImages={scanImages} calibration={calibration} lines={lines} selectedLineId={selectedLineId}
-              onSelectLine={setSelectedLineId} toolMode={toolMode} setToolMode={setToolMode}
-              activeProductLabel={QUICK_FABRICATION_CATEGORIES.find((c) => c.id === activeCategoryId)?.label || activeProduct?.item || 'Fabrication Item'}
-              onAddLine={handleAddLine}
-              onUndoLine={() => setLines((p) => p.slice(0, -1))}
-              onDeleteSelectedLine={() => { if (selectedLineId) { setLines((p) => p.filter((l) => l.id !== selectedLineId)); setSelectedLineId(null); } }}
-              onClearAllLines={() => { setLines([]); setSelectedLineId(null); }}
-            />
+                <Building3DViewer
+                  scanImages={scanImages}
+                  calibration={calibration}
+                  blueprint={reconstructedBlueprint}
+                  onBlueprintReady={setReconstructedBlueprint}
+                  lines={lines}
+                  selectedLineId={selectedLineId}
+                  onSelectLine={setSelectedLineId}
+                  toolMode={toolMode}
+                  setToolMode={setToolMode}
+                  activeProductLabel={QUICK_FABRICATION_CATEGORIES.find((c) => c.id === activeCategoryId)?.label || activeProduct?.item || 'Fabrication Item'}
+                  onAddLine={handleAddLine}
+                  onUndoLine={() => setLines((p) => p.slice(0, -1))}
+                  onDeleteSelectedLine={() => { if (selectedLineId) { setLines((p) => p.filter((l) => l.id !== selectedLineId)); setSelectedLineId(null); } }}
+                  onClearAllLines={() => { setLines([]); setSelectedLineId(null); }}
+                />
+              </>
+            )}
 
             <div className="bg-[#0B1324] border border-slate-700/80 rounded-2xl p-4 space-y-3.5 shadow-xl">
               <div className="space-y-2">

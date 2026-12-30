@@ -10,6 +10,10 @@ import type {
   Fabrication3DModelType,
   Product,
 } from '../../types';
+import {
+  reconstruct3DBlueprintFromImages,
+  type Photo3DBlueprint,
+} from '../../utils/photoTo3DReconstructor';
 
 export interface AIReconstructedZone {
   id: string;
@@ -19,6 +23,7 @@ export interface AIReconstructedZone {
   defaultWidthFt: number;
   defaultHeightFt: number;
   buildingSide: 'front' | 'right' | 'rear' | 'left';
+  xOffsetFt?: number;
   yOffsetFt: number;
   zOffsetFt: number;
 }
@@ -30,13 +35,15 @@ interface CameraTo3DAgentPanelProps {
     images: BuildingScanImages,
     newCalibration: BuildingCalibration,
     detectedZones: AIReconstructedZone[],
-    summaryText: string
+    summaryText: string,
+    blueprint: Photo3DBlueprint
   ) => void;
   onQuickPlaceZone: (zone: AIReconstructedZone, preferredMaterial?: string) => void;
   onRunAgentCommand: (commandText: string) => string;
 }
 
 interface AnalysisResult {
+  blueprint: Photo3DBlueprint;
   dominantHex: string;
   accentHex: string;
   estimatedWidthFt: number;
@@ -48,210 +55,43 @@ interface AnalysisResult {
   zones: AIReconstructedZone[];
 }
 
-function buildCohesiveSideTexture(
-  img: HTMLImageElement,
-  sideLabel: string,
-  shadeFactor: number,
-  flipX: boolean
-): string {
-  const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 480;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return img.src;
-
-  ctx.save();
-  if (flipX) {
-    ctx.translate(canvas.width, 0);
-    ctx.scale(-1, 1);
-  }
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  ctx.restore();
-
-  ctx.fillStyle = `rgba(8, 14, 26, ${shadeFactor})`;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  const grad = ctx.createLinearGradient(0, 0, canvas.width, 0);
-  grad.addColorStop(0, 'rgba(0,0,0,0.22)');
-  grad.addColorStop(0.5, 'rgba(0,0,0,0)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.22)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-  ctx.fillStyle = 'rgba(7, 12, 21, 0.72)';
-  ctx.fillRect(14, canvas.height - 34, 185, 22);
-  ctx.fillStyle = '#F5C542';
-  ctx.font = 'bold 11px monospace';
-  ctx.fillText(`AI 3D ${sideLabel.toUpperCase()} MAP`, 22, canvas.height - 19);
-
-  return canvas.toDataURL('image/jpeg', 0.84);
-}
-
 async function analyzeCapturedPhotoFor3D(dataUrl: string): Promise<{
   analysis: AnalysisResult;
   scanImages: BuildingScanImages;
 }> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      const sampleW = 128;
-      const sampleH = 96;
-      const canvas = document.createElement('canvas');
-      canvas.width = sampleW;
-      canvas.height = sampleH;
-      const ctx = canvas.getContext('2d');
+  // Pass only `front: dataUrl` so Building3DViewer builds true cohesive 360° 3D
+  // architecture for Right/Rear/Left instead of pasting flipped front stickers!
+  const scanImages: BuildingScanImages = { front: dataUrl };
+  const blueprint = await reconstruct3DBlueprintFromImages(scanImages);
 
-      let avgR = 160;
-      let avgG = 155;
-      let avgB = 148;
-      let edgeEnergy = 0;
+  const zones: AIReconstructedZone[] = blueprint.zones.map((z) => ({
+    id: z.id,
+    label: z.label,
+    modelType: z.modelType,
+    description: z.description,
+    defaultWidthFt: z.defaultWidthFt,
+    defaultHeightFt: z.defaultHeightFt,
+    buildingSide: z.buildingSide,
+    xOffsetFt: z.xOffsetFt,
+    yOffsetFt: z.yOffsetFt,
+    zOffsetFt: z.zOffsetFt,
+  }));
 
-      if (ctx) {
-        ctx.drawImage(img, 0, 0, sampleW, sampleH);
-        const { data } = ctx.getImageData(0, 0, sampleW, sampleH);
-        let rSum = 0;
-        let gSum = 0;
-        let bSum = 0;
-        const pixels = sampleW * sampleH;
-        for (let i = 0; i < data.length; i += 4) {
-          rSum += data[i];
-          gSum += data[i + 1];
-          bSum += data[i + 2];
-          if (i >= 4) {
-            edgeEnergy += Math.abs(data[i] - data[i - 4]);
-          }
-        }
-        avgR = Math.round(rSum / pixels);
-        avgG = Math.round(gSum / pixels);
-        avgB = Math.round(bSum / pixels);
-        edgeEnergy = edgeEnergy / pixels;
-      }
-
-      const aspect = (img.naturalWidth || 1280) / Math.max(1, img.naturalHeight || 720);
-      const brightness = (avgR * 0.299 + avgG * 0.587 + avgB * 0.114) / 255;
-
-      const estimatedWidthFt = aspect >= 1.55 ? 50 : aspect >= 1.25 ? 40 : 30;
-      const estimatedDepthFt = aspect >= 1.55 ? 45 : aspect >= 1.25 ? 40 : 35;
-      const estimatedFloors = aspect < 0.95 ? 3 : 2;
-      const floorHeightFt = 11;
-
-      const toHex = (n: number) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
-      const dominantHex = `#${toHex(avgR)}${toHex(avgG)}${toHex(avgB)}`;
-      const accentHex = brightness > 0.5 ? '#1E293B' : '#F5C542';
-      const lightingLabel = brightness > 0.62 ? 'Daylight Exterior' : brightness > 0.35 ? 'Balanced Natural' : 'Evening / Low-Light';
-
-      const halfD = estimatedDepthFt / 2;
-      const zones: AIReconstructedZone[] = [
-        {
-          id: 'zone-front-gate',
-          label: 'Main Driveway Gate',
-          modelType: 'front_gate',
-          description: `Detected ground entrance opening (${Math.round(estimatedWidthFt * 0.32)}ft × 7.5ft)`,
-          defaultWidthFt: Math.round(estimatedWidthFt * 0.32),
-          defaultHeightFt: 7.5,
-          buildingSide: 'front',
-          yOffsetFt: 0,
-          zOffsetFt: halfD + 10,
-        },
-        {
-          id: 'zone-balcony-railing',
-          label: 'Floor 1 Front Balcony Railing',
-          modelType: 'balcony_railing',
-          description: `Detected upper terrace slab (${Math.round(estimatedWidthFt * 0.72)}ft × 3.5ft)`,
-          defaultWidthFt: Math.round(estimatedWidthFt * 0.72),
-          defaultHeightFt: 3.5,
-          buildingSide: 'front',
-          yOffsetFt: floorHeightFt + 0.35,
-          zOffsetFt: halfD + 3.6,
-        },
-        {
-          id: 'zone-boundary-grill',
-          label: 'Front Boundary Wall Grill',
-          modelType: 'boundary_grill',
-          description: `Perimeter security span along front wall (${Math.round(estimatedWidthFt * 0.55)}ft × 3.0ft)`,
-          defaultWidthFt: Math.round(estimatedWidthFt * 0.55),
-          defaultHeightFt: 3,
-          buildingSide: 'front',
-          yOffsetFt: 6.2,
-          zOffsetFt: halfD + 10,
-        },
-        {
-          id: 'zone-window-grill',
-          label: 'Front Elevation Window Grill',
-          modelType: 'window_grill',
-          description: 'Architectural safety grill over facade window (6ft × 5ft)',
-          defaultWidthFt: 6,
-          defaultHeightFt: 5,
-          buildingSide: 'front',
-          yOffsetFt: 3.5,
-          zOffsetFt: halfD + 0.25,
-        },
-        {
-          id: 'zone-steel-door',
-          label: 'Main Pivot Steel Entry Door',
-          modelType: 'steel_door',
-          description: 'Architectural heavy-duty entry doorway (5ft × 8ft)',
-          defaultWidthFt: 5,
-          defaultHeightFt: 8,
-          buildingSide: 'front',
-          yOffsetFt: 0,
-          zOffsetFt: halfD + 0.3,
-        },
-        {
-          id: 'zone-pergola',
-          label: 'Car Porch Steel Pergola / Shed',
-          modelType: 'pergola_shed',
-          description: 'Cantilevered steel shade over front courtyard (16ft × 10ft)',
-          defaultWidthFt: 16,
-          defaultHeightFt: 10,
-          buildingSide: 'front',
-          yOffsetFt: 0,
-          zOffsetFt: halfD + 5.5,
-        },
-      ];
-
-      const scanImages: BuildingScanImages = {
-        front: dataUrl,
-        right: buildCohesiveSideTexture(img, 'Right Elevation', 0.16, true),
-        rear: buildCohesiveSideTexture(img, 'Rear Elevation', 0.24, false),
-        left: buildCohesiveSideTexture(img, 'Left Elevation', 0.18, true),
-      };
-
-      resolve({
-        analysis: {
-          dominantHex,
-          accentHex,
-          estimatedWidthFt,
-          estimatedDepthFt,
-          estimatedFloors,
-          floorHeightFt,
-          lightingLabel,
-          confidencePct: Math.min(98, Math.max(88, Math.round(89 + (edgeEnergy % 9)))),
-          zones,
-        },
-        scanImages,
-      });
-    };
-
-    img.onerror = () => {
-      resolve({
-        analysis: {
-          dominantHex: '#CBD5E1',
-          accentHex: '#F5C542',
-          estimatedWidthFt: 44,
-          estimatedDepthFt: 40,
-          estimatedFloors: 2,
-          floorHeightFt: 11,
-          lightingLabel: 'Daylight Exterior',
-          confidencePct: 92,
-          zones: [],
-        },
-        scanImages: { front: dataUrl, right: dataUrl, rear: dataUrl, left: dataUrl },
-      });
-    };
-    img.src = dataUrl;
-  });
+  return {
+    analysis: {
+      blueprint,
+      dominantHex: blueprint.palette.primaryWall,
+      accentHex: blueprint.palette.accentTrim,
+      estimatedWidthFt: blueprint.estimatedWidthFt,
+      estimatedDepthFt: blueprint.estimatedDepthFt,
+      estimatedFloors: blueprint.estimatedFloors,
+      floorHeightFt: blueprint.floorHeightFt,
+      lightingLabel: blueprint.lightingLabel,
+      confidencePct: blueprint.confidencePct,
+      zones,
+    },
+    scanImages,
+  };
 }
 
 export const CameraTo3DAgentPanel: React.FC<CameraTo3DAgentPanelProps> = ({
@@ -283,10 +123,10 @@ export const CameraTo3DAgentPanel: React.FC<CameraTo3DAgentPanelProps> = ({
   const galleryUploadInputRef = useRef<HTMLInputElement>(null);
 
   const RECONSTRUCTION_STAGES = [
-    'Analyzing camera perspective & architectural horizon...',
-    'Measuring wall planes, story levels & entrance opening...',
-    'Mapping depth-shaded 360° UV elevation textures...',
-    'Generating interactive 3D model & smart item snap-zones...',
+    'Segmenting sky & extracting real roofline silhouette...',
+    'Detecting stories, windows, balconies, pillars & massing...',
+    'Generating 3D depth displacement & Sobel normal maps...',
+    'Constructing complete 360° 3D architectural geometry...',
   ];
 
   const stopCamera = () => {
@@ -353,15 +193,15 @@ export const CameraTo3DAgentPanel: React.FC<CameraTo3DAgentPanelProps> = ({
         referenceNote: `AI Camera-to-3D Reconstruction (${result.confidencePct}% match, ${result.lightingLabel})`,
       };
 
-      const summaryText = `3D Model Ready! Detected ${result.estimatedWidthFt}ft × ${result.estimatedDepthFt}ft (${result.estimatedFloors} stories, ${result.lightingLabel}). Tap any item below to place it onto your 3D house.`;
+      const summaryText = `3D Model Constructed! Style: ${result.blueprint.styleLabel} (${result.blueprint.roofLabel}) • ${result.estimatedWidthFt}ft × ${result.estimatedDepthFt}ft (${result.estimatedFloors} Floors) • Detected ${result.blueprint.openings.length} openings, ${result.blueprint.balconies.length} balconies & ${result.blueprint.columns.length} pillars. Orbit 360° or tap any steel item below to place it!`;
 
       setAgentLog((prev) => [
         ...prev,
         { role: 'agent', text: summaryText },
       ]);
 
-      onModelReady(scanImages, nextCalibration, result.zones, summaryText);
-    }, 1750);
+      onModelReady(scanImages, nextCalibration, result.zones, summaryText, result.blueprint);
+    }, 1150);
   };
 
   const handleCaptureFromLiveVideo = () => {
@@ -552,10 +392,14 @@ export const CameraTo3DAgentPanel: React.FC<CameraTo3DAgentPanelProps> = ({
               <div>
                 <div className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>3D Model Built From Your Photo ({analysis.confidencePct}% Match)</span>
+                  <span>3D Structure Reconstructed ({analysis.confidencePct}% Match) — {analysis.blueprint.styleLabel}</span>
                 </div>
-                <div className="text-[10px] text-slate-400 font-mono">
-                  Scale: {analysis.estimatedWidthFt}ft × {analysis.estimatedDepthFt}ft • {analysis.estimatedFloors} Stories • {analysis.lightingLabel}
+                <div className="text-[10px] text-slate-400 font-mono flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+                  <span>{analysis.blueprint.roofLabel}</span>
+                  <span>•</span>
+                  <span>{analysis.estimatedWidthFt}ft × {analysis.estimatedDepthFt}ft ({analysis.estimatedFloors} Floors)</span>
+                  <span>•</span>
+                  <span>{analysis.blueprint.openings.length} Openings, {analysis.blueprint.balconies.length} Balconies, {analysis.blueprint.columns.length} Pillars</span>
                 </div>
               </div>
             </div>
