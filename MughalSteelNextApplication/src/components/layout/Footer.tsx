@@ -219,6 +219,7 @@ export const Footer: React.FC = () => {
               Assurance &amp; Policies
             </h4>
             <ul className="space-y-2 text-xs text-slate-300">
+              <li><Link to="/design-your-house" className="text-brand-gold hover:underline font-bold transition-colors">Design Your House (3D)</Link></li>
               <li><Link to="/try-at-home" className="hover:text-brand-gold transition-colors">Try at Home 3D Studio</Link></li>
               <li><Link to="/quote" className="hover:text-brand-gold transition-colors">Request a Quote</Link></li>
               <li><Link to="/warranty" className="hover:text-brand-gold transition-colors">10-Year Warranty Policy</Link></li>

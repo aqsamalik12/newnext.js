@@ -1,0 +1,2159 @@
+'use client';
+import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  Upload, Camera, Box, RotateCcw, Undo2, Redo2, Trash2, Save, FolderOpen,
+  Download, Maximize2, Minimize2, Check, X, AlertTriangle, CheckCircle2,
+  Sliders, Plus, PenTool, Ruler, Eye, Columns, ShieldCheck, RefreshCw,
+  ShoppingCart, MessageCircle, Sparkles, Image as ImageIcon, Layers,
+} from 'lucide-react';
+import { useData } from '../../context/DataContext';
+import { useAuth } from '../../context/AuthContext';
+import { useCart } from '../../context/CartContext';
+import { useCurrency } from '../../context/CurrencyContext';
+import type { Product } from '../../types';
+import {
+  HOUSE_PART_CATEGORY_META,
+  type HouseEditablePart,
+  type HousePartCategory,
+  type HouseReconstructionModel,
+  type MeasurementUnit,
+  type NormalizedBBox,
+  type PhotoQualityReport,
+  type PlacedProductSelection,
+  type PrivateHouseProject,
+  type ScaleCalibrationData,
+  type Vec3,
+} from '../../types/houseConfigurator';
+import {
+  cleanOriginalPartsFromFacadeTexture,
+  deletePrivateHouseProject,
+  listPrivateHouseProjects,
+  prepareHousePhotoForServer,
+  savePrivateHouseProject,
+} from '../../utils/housePhotoProcessor';
+import {
+  buildEditablePart3DGroup,
+  buildProceduralHouseExterior,
+  checkProductFitForPart,
+  disposeThreeHierarchy,
+  exportHouseGroupToGLB,
+} from '../../utils/house3DGeometryBuilder';
+import { buildSampleDemoHouseModel } from '../../server/houseReconstructor';
+import type { AnalyzedPixelGrid } from '../../server/houseReconstructor';
+import { computeStudioLine } from '../../utils/studio3DEngine';
+
+interface HouseConfigurator3DProps {
+  initialProduct?: Product | null;
+  onSwitchTo2DFallback?: (uploadedPhotoDataUrl?: string | null) => void;
+}
+
+interface SnapshotHistoryEntry {
+  parts: HouseEditablePart[];
+  placements: Record<string, PlacedProductSelection>;
+}
+
+const UNIT_TO_FEET: Record<MeasurementUnit, number> = {
+  ft: 1,
+  m: 3.28084,
+  cm: 0.0328084,
+  in: 1 / 12,
+};
+
+function formatSpan(feet: number, unit: MeasurementUnit, calibrated: boolean): string {
+  const val = feet / UNIT_TO_FEET[unit];
+  const suffix = calibrated ? '' : ' (Approx.)';
+  return `${val.toFixed(1)} ${unit}${suffix}`;
+}
+
+export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
+  onSwitchTo2DFallback,
+}) => {
+  const { products, addStudio3DDesign, getWhatsAppUrl } = useData();
+  const { user } = useAuth();
+  const { addStudio3DDesignToCart, setCartOpen } = useCart();
+  const { formatPrice } = useCurrency();
+
+  const ownerId = user?.id || user?.email || 'private-local-customer';
+
+  // DOM & Three.js refs
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const canvasMountRef = useRef<HTMLDivElement>(null);
+  const frontFileRef = useRef<HTMLInputElement>(null);
+  const cameraFileRef = useRef<HTMLInputElement>(null);
+  const extraFileRef = useRef<HTMLInputElement>(null);
+  const extraTargetSideRef = useRef<'left' | 'right' | 'rear' | 'angled'>('left');
+
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
+  const houseRootRef = useRef<THREE.Group | null>(null);
+  const partsGroupRef = useRef<THREE.Group | null>(null);
+  const drawPreviewGroupRef = useRef<THREE.Group | null>(null);
+
+  // Upload & Reconstruction Job State
+  const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
+  const [uploadedPixelGrid, setUploadedPixelGrid] = useState<AnalyzedPixelGrid | null>(null);
+  const [cleanedFrontTextureUrl, setCleanedFrontTextureUrl] = useState<string | null>(null);
+  const [extraPhotos, setExtraPhotos] = useState<Partial<Record<'left' | 'right' | 'rear' | 'angled', string>>>({});
+  const [externalAiConsent, setExternalAiConsent] = useState<boolean>(true);
+  const [serverCaps, setServerCaps] = useState<{ visionAiConfigured: boolean; visionProvider: string } | null>(null);
+
+  const [jobStage, setJobStage] = useState<'idle' | 'finding_house' | 'building_exterior' | 'locating_parts' | 'opening_design' | 'failed' | 'rejected_quality' | 'needs_selection'>('idle');
+  const [jobProgress, setJobProgress] = useState<number>(0);
+  const [jobError, setJobError] = useState<string | null>(null);
+  const [qualityReport, setQualityReport] = useState<PhotoQualityReport | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const activeJobIdRef = useRef<string | null>(null);
+
+  // Active Reconstructed Model + Editable Parts + Placements
+  const [projectId, setProjectId] = useState<string>('');
+  const [projectName, setProjectName] = useState<string>('My House Exterior Design');
+  const [model, setModel] = useState<HouseReconstructionModel | null>(null);
+  const [placements, setPlacements] = useState<Record<string, PlacedProductSelection>>({});
+  const [previewSelection, setPreviewSelection] = useState<PlacedProductSelection | null>(null);
+  const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
+
+  // Undo / Redo History Stacks
+  const [historyPast, setHistoryPast] = useState<SnapshotHistoryEntry[]>([]);
+  const [historyFuture, setHistoryFuture] = useState<SnapshotHistoryEntry[]>([]);
+
+  // Interactive Tool States
+  const [compareMode, setCompareMode] = useState<'3d' | 'split' | 'original'>('3d');
+  const [splitPercent, setSplitPercent] = useState<number>(50);
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  // Draw Railing Tool
+  const [drawRailingActive, setDrawRailingActive] = useState<boolean>(false);
+  const [drawnRailingPoints, setDrawnRailingPoints] = useState<Vec3[]>([]);
+  const [drawRailingCategory, setDrawRailingCategory] = useState<'balcony_railing' | 'stair_railing'>('balcony_railing');
+
+  // Correct Area / Add Missing Area
+  const [correctAreaOpen, setCorrectAreaOpen] = useState<boolean>(false);
+  const [addAreaOpen, setAddAreaOpen] = useState<boolean>(false);
+  const [newAreaCategory, setNewAreaCategory] = useState<HousePartCategory>('balcony_railing');
+
+  // Scale Calibration
+  const [calibrateOpen, setCalibrateOpen] = useState<boolean>(false);
+  const [calibratingPoints, setCalibratingPoints] = useState<Vec3[]>([]);
+  const [calibDistanceInput, setCalibDistanceInput] = useState<string>('14');
+  const [calibration, setCalibration] = useState<ScaleCalibrationData>({
+    calibrated: false,
+    unit: 'ft',
+    scaleFactor: 1,
+    confirmedForFabrication: false,
+    note: 'Approximate visual scale from single photo',
+  });
+
+  // Private Saved Projects Drawer
+  const [savedProjectsOpen, setSavedProjectsOpen] = useState<boolean>(false);
+  const [savedProjects, setSavedProjects] = useState<PrivateHouseProject[]>([]);
+
+  // Toast & UI feedback
+  const [toast, setToast] = useState<string | null>(null);
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 4200);
+  }, []);
+
+  // Refs for pointer click raycasting inside Three.js
+  const drawRailingActiveRef = useRef(drawRailingActive);
+  const calibrateOpenRef = useRef(calibrateOpen);
+  const calibratingPointsRef = useRef(calibratingPoints);
+  const modelRef = useRef(model);
+  useEffect(() => { drawRailingActiveRef.current = drawRailingActive; }, [drawRailingActive]);
+  useEffect(() => { calibrateOpenRef.current = calibrateOpen; }, [calibrateOpen]);
+  useEffect(() => { calibratingPointsRef.current = calibratingPoints; }, [calibratingPoints]);
+  useEffect(() => { modelRef.current = model; }, [model]);
+
+  // Fetch server capabilities & load private saved projects on mount
+  useEffect(() => {
+    fetch('/api/house-reconstruct?action=capabilities')
+      .then((r) => r.json())
+      .then((d) => setServerCaps(d))
+      .catch(() => {});
+    listPrivateHouseProjects(ownerId).then(setSavedProjects).catch(() => {});
+  }, [ownerId]);
+
+  const pushHistory = useCallback(() => {
+    if (!model) return;
+    setHistoryPast((prev) => [
+      ...prev.slice(-24),
+      {
+        parts: JSON.parse(JSON.stringify(model.editableParts)),
+        placements: JSON.parse(JSON.stringify(placements)),
+      },
+    ]);
+    setHistoryFuture([]);
+  }, [model, placements]);
+
+  // =========================================================================
+  // SERVER-SIDE AUTOMATIC RECONSTRUCTION PIPELINE
+  // =========================================================================
+  const runServerReconstruction = useCallback(
+    async (params: {
+      photoDataUrl: string;
+      pixelGrid: AnalyzedPixelGrid;
+      selectedBuildingBBox?: NormalizedBBox;
+      extraSidesList?: Array<'left' | 'right' | 'rear' | 'angled'>;
+      preserveExisting?: boolean;
+      simulateFailure?: boolean;
+    }) => {
+      activeAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      activeAbortRef.current = ctrl;
+
+      setJobError(null);
+      setQualityReport(null);
+      setJobStage('finding_house');
+      setJobProgress(18);
+
+      // Step through genuine progress milestones while server processes
+      const t1 = window.setTimeout(() => {
+        setJobStage((cur) => (cur === 'finding_house' ? 'building_exterior' : cur));
+        setJobProgress((p) => Math.max(p, 46));
+      }, 420);
+      const t2 = window.setTimeout(() => {
+        setJobStage((cur) => (cur === 'building_exterior' ? 'locating_parts' : cur));
+        setJobProgress((p) => Math.max(p, 76));
+      }, 880);
+
+      try {
+        const res = await fetch('/api/house-reconstruct', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            frontImageDataUrl: params.photoDataUrl,
+            pixelGrid: params.pixelGrid,
+            selectedBuildingBBox: params.selectedBuildingBBox,
+            extraSides: params.extraSidesList || (Object.keys(extraPhotos) as Array<'left' | 'right' | 'rear' | 'angled'>),
+            allowExternalAi: externalAiConsent,
+            existingModel: params.preserveExisting ? model : null,
+            simulateFailure: params.simulateFailure,
+          }),
+        });
+
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+
+        const data = await res.json();
+        activeJobIdRef.current = data?.jobId || null;
+
+        if (!res.ok || data?.status === 'failed') {
+          setJobStage('failed');
+          setJobProgress(0);
+          setJobError(data?.error || 'Reconstruction failed. Click Retry without re-uploading.');
+          return;
+        }
+
+        if (data?.status === 'rejected_quality') {
+          setJobStage('rejected_quality');
+          setJobProgress(100);
+          setQualityReport(data.quality || null);
+          setJobError(data.error || 'This photo cannot be reconstructed reliably.');
+          return;
+        }
+
+        if (data?.status === 'needs_selection') {
+          setJobStage('needs_selection');
+          setJobProgress(45);
+          setQualityReport(data.quality || null);
+          return;
+        }
+
+        if (data?.status === 'completed' && data?.model) {
+          setJobStage('opening_design');
+          setJobProgress(94);
+
+          const reconstructed: HouseReconstructionModel = data.model;
+          // Clean old gate & railing pixels from front facade texture so replacements never bleed through
+          const cleaned = await cleanOriginalPartsFromFacadeTexture(
+            params.photoDataUrl,
+            reconstructed.editableParts,
+            reconstructed.palette
+          );
+          setCleanedFrontTextureUrl(cleaned);
+
+          // If refining with extra photos, preserve confirmed placements & flag any changed spans for review
+          if (params.preserveExisting && model) {
+            const customParts = model.editableParts.filter((p) => p.isCustomAdded);
+            const mergedParts = [
+              ...reconstructed.editableParts.map((np) => {
+                const oldP = model.editableParts.find((op) => op.id === np.id);
+                const changed = oldP && (Math.abs(oldP.widthFt - np.widthFt) > 1.2 || Math.abs(oldP.heightFt - np.heightFt) > 1.0);
+                return { ...np, needsReview: Boolean(changed && placements[np.id]?.confirmed) };
+              }),
+              ...customParts,
+            ];
+            reconstructed.editableParts = mergedParts;
+            setModel(reconstructed);
+            showToast('Extra view applied! Confirmed placements preserved (changed areas flagged for review).');
+          } else {
+            const newId = `proj-${Date.now()}`;
+            setProjectId(newId);
+            setProjectName(`${reconstructed.storeys}-Storey House Exterior`);
+            setModel(reconstructed);
+            setPlacements({});
+            setPreviewSelection(null);
+            setSelectedPartId(null);
+            setHistoryPast([]);
+            setHistoryFuture([]);
+            setCalibration({
+              calibrated: false,
+              unit: 'ft',
+              scaleFactor: 1,
+              confirmedForFabrication: false,
+              note: 'Approximate visual scale from single photo',
+            });
+
+            // Auto-save into the customer's private project immediately
+            const privateProj: PrivateHouseProject = {
+              id: newId,
+              ownerId,
+              name: `${reconstructed.storeys}-Storey House Exterior`,
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+              frontPhotoDataUrl: params.photoDataUrl,
+              cleanedFrontTextureDataUrl: cleaned,
+              extraPhotos: {},
+              model: reconstructed,
+              placements: {},
+              calibration: {
+                calibrated: false,
+                unit: 'ft',
+                scaleFactor: 1,
+                confirmedForFabrication: false,
+                note: 'Approximate visual scale from single photo',
+              },
+              externalProcessingConsented: externalAiConsent,
+            };
+            savePrivateHouseProject(privateProj)
+              .then(() => listPrivateHouseProjects(ownerId).then(setSavedProjects))
+              .catch(() => {});
+
+            showToast(
+              `Built editable ${reconstructed.storeys}-storey 3D exterior (${reconstructed.editableParts.length} selectable sections). Click any gate, grille or railing!`
+            );
+          }
+
+          setJobProgress(100);
+          setJobStage('idle');
+          setCompareMode('3d');
+        }
+      } catch (err: any) {
+        window.clearTimeout(t1);
+        window.clearTimeout(t2);
+        if (err?.name === 'AbortError') {
+          setJobStage('idle');
+          setJobProgress(0);
+          showToast('Reconstruction cancelled.');
+          return;
+        }
+        setJobStage('failed');
+        setJobProgress(0);
+        setJobError(err?.message || 'Network or server error during reconstruction.');
+      }
+    },
+    [externalAiConsent, extraPhotos, model, ownerId, placements, showToast]
+  );
+
+  const handleCancelJob = () => {
+    activeAbortRef.current?.abort();
+    if (activeJobIdRef.current) {
+      fetch(`/api/house-reconstruct?jobId=${encodeURIComponent(activeJobIdRef.current)}`, {
+        method: 'DELETE',
+      }).catch(() => {});
+    }
+    setJobStage('idle');
+    setJobProgress(0);
+  };
+
+  const handleFrontPhotoInput = async (fileOrUrl: File | string) => {
+    setJobError(null);
+    try {
+      const { normalizedDataUrl, pixelGrid } = await prepareHousePhotoForServer(fileOrUrl, 1280);
+      setUploadedPhotoUrl(normalizedDataUrl);
+      setUploadedPixelGrid(pixelGrid);
+      setExtraPhotos({});
+      await runServerReconstruction({
+        photoDataUrl: normalizedDataUrl,
+        pixelGrid,
+        extraSidesList: [],
+        preserveExisting: false,
+      });
+    } catch (err: any) {
+      setJobStage('failed');
+      setJobError(err?.message || 'Could not process the selected photo.');
+    }
+  };
+
+  const handleExtraSideUpload = async (file: File, side: 'left' | 'right' | 'rear' | 'angled') => {
+    if (!uploadedPhotoUrl || !uploadedPixelGrid) return;
+    try {
+      const { normalizedDataUrl } = await prepareHousePhotoForServer(file, 1024);
+      const nextExtras = { ...extraPhotos, [side]: normalizedDataUrl };
+      setExtraPhotos(nextExtras);
+      await runServerReconstruction({
+        photoDataUrl: uploadedPhotoUrl,
+        pixelGrid: uploadedPixelGrid,
+        extraSidesList: Object.keys(nextExtras) as Array<'left' | 'right' | 'rear' | 'angled'>,
+        preserveExisting: true,
+      });
+    } catch (err: any) {
+      showToast(err?.message || 'Could not load extra view photo.');
+    }
+  };
+
+  // =========================================================================
+  // THREE.JS 360° STUDIO ENGINE (Loaded strictly on Configurator Page!)
+  // =========================================================================
+  useEffect(() => {
+    const mount = canvasMountRef.current;
+    if (!mount || !model) return;
+
+    const width = mount.clientWidth || 840;
+    const height = mount.clientHeight || 560;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0B1220');
+    sceneRef.current = scene;
+
+    const camera = new THREE.PerspectiveCamera(model.alignedCamera.fovDeg || 40, width / height, 0.2, 300);
+    camera.position.set(
+      model.alignedCamera.position.x,
+      model.alignedCamera.position.y,
+      model.alignedCamera.position.z
+    );
+    cameraRef.current = camera;
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    mount.innerHTML = '';
+    mount.appendChild(renderer.domElement);
+    rendererRef.current = renderer;
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+
+    const hemi = new THREE.HemisphereLight('#F8FAFC', '#1E293B', 0.72);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight('#FFFBEB', 1.45);
+    sun.position.set(28, 42, 36);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.left = -45;
+    sun.shadow.camera.right = 45;
+    sun.shadow.camera.top = 45;
+    sun.shadow.camera.bottom = -45;
+    scene.add(sun);
+
+    const fill = new THREE.DirectionalLight('#93C5FD', 0.45);
+    fill.position.set(-28, 18, -22);
+    scene.add(fill);
+
+    const houseRoot = new THREE.Group();
+    houseRoot.name = 'ConfiguredHouseRoot';
+    scene.add(houseRoot);
+    houseRootRef.current = houseRoot;
+
+    const partsGroup = new THREE.Group();
+    partsGroup.name = 'EditablePartsGroup';
+    houseRoot.add(partsGroup);
+    partsGroupRef.current = partsGroup;
+
+    const drawGroup = new THREE.Group();
+    drawGroup.name = 'DrawPreviewGroup';
+    scene.add(drawGroup);
+    drawPreviewGroupRef.current = drawGroup;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxPolarAngle = Math.PI / 2 - 0.02;
+    controls.minDistance = 12;
+    controls.maxDistance = 120;
+    controls.target.set(
+      model.alignedCamera.target.x,
+      model.alignedCamera.target.y,
+      model.alignedCamera.target.z
+    );
+    controls.update();
+    controlsRef.current = controls;
+
+    // Click/tap selection without triggering on camera orbit drag!
+    let downX = 0;
+    let downY = 0;
+    const onPointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      const raycaster = new THREE.Raycaster();
+      raycaster.setFromCamera(ndc, camera);
+
+      // Priority 1: Scale Calibration 2-Point Picker
+      if (calibrateOpenRef.current && houseRootRef.current) {
+        const hits = raycaster.intersectObject(houseRootRef.current, true);
+        if (hits.length > 0) {
+          const pt = hits[0].point;
+          const v: Vec3 = { x: Number(pt.x.toFixed(2)), y: Number(pt.y.toFixed(2)), z: Number(pt.z.toFixed(2)) };
+          setCalibratingPoints((prev) => (prev.length >= 2 ? [v] : [...prev, v]));
+        }
+        return;
+      }
+
+      // Priority 2: "Draw Railing" interactive 3D point picker
+      if (drawRailingActiveRef.current && houseRootRef.current) {
+        const hits = raycaster.intersectObject(houseRootRef.current, true);
+        if (hits.length > 0) {
+          const pt = hits[0].point;
+          const v: Vec3 = { x: Number(pt.x.toFixed(2)), y: Number(Math.max(0.1, pt.y).toFixed(2)), z: Number(pt.z.toFixed(2)) };
+          setDrawnRailingPoints((prev) => [...prev, v]);
+        }
+        return;
+      }
+
+      // Priority 3: Select independently clickable part (blue outline!)
+      if (partsGroupRef.current) {
+        const hits = raycaster.intersectObject(partsGroupRef.current, true);
+        const found = hits.find((h) => h.object.userData?.partId);
+        if (found) {
+          const pid = String(found.object.userData.partId);
+          setSelectedPartId(pid);
+          setPreviewSelection(null);
+          return;
+        }
+      }
+      // Clicked empty space -> deselect
+      setSelectedPartId(null);
+      setPreviewSelection(null);
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+    const ro = new ResizeObserver(() => {
+      if (!mount || !rendererRef.current || !cameraRef.current) return;
+      const w = mount.clientWidth || 840;
+      const h = mount.clientHeight || 560;
+      cameraRef.current.aspect = w / h;
+      cameraRef.current.updateProjectionMatrix();
+      rendererRef.current.setSize(w, h);
+    });
+    ro.observe(mount);
+
+    let rafId = 0;
+    const renderLoop = () => {
+      rafId = requestAnimationFrame(renderLoop);
+      controls.update();
+      renderer.render(scene, camera);
+    };
+    renderLoop();
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      controls.dispose();
+      envTex.dispose();
+      pmrem.dispose();
+      disposeThreeHierarchy(houseRoot);
+      disposeThreeHierarchy(drawGroup);
+      renderer.dispose();
+    };
+  }, [model?.id]);
+
+  // Rebuild Base House Exterior when model or cleaned texture updates
+  useEffect(() => {
+    const houseRoot = houseRootRef.current;
+    const partsGroup = partsGroupRef.current;
+    if (!houseRoot || !partsGroup || !model) return;
+
+    const oldBase = houseRoot.getObjectByName('HouseBaseExterior');
+    if (oldBase) {
+      disposeThreeHierarchy(oldBase);
+      houseRoot.remove(oldBase);
+    }
+
+    const baseExterior = buildProceduralHouseExterior(model, cleanedFrontTextureUrl);
+    houseRoot.add(baseExterior);
+    // Keep houseRoot scaled if user calibrated scale
+    const sf = calibration.scaleFactor || 1;
+    houseRoot.scale.set(sf, sf, sf);
+  }, [model, cleanedFrontTextureUrl, calibration.scaleFactor]);
+
+  // Rebuild Editable Parts & Blue Selection Outline whenever placements, preview, or selection changes
+  useEffect(() => {
+    const partsGroup = partsGroupRef.current;
+    if (!partsGroup || !model) return;
+    disposeThreeHierarchy(partsGroup);
+    while (partsGroup.children.length > 0) partsGroup.remove(partsGroup.children[0]);
+
+    for (const part of model.editableParts) {
+      const activeSel =
+        previewSelection && previewSelection.partId === part.id
+          ? previewSelection
+          : placements[part.id];
+      const partObj = buildEditablePart3DGroup(part, activeSel, selectedPartId === part.id, false);
+      partsGroup.add(partObj);
+    }
+  }, [model, placements, previewSelection, selectedPartId]);
+
+  // Render live Draw Railing & Scale Calibration markers in 3D
+  useEffect(() => {
+    const dg = drawPreviewGroupRef.current;
+    if (!dg) return;
+    disposeThreeHierarchy(dg);
+    while (dg.children.length > 0) dg.remove(dg.children[0]);
+
+    const addMarker = (pt: Vec3, color: string) => {
+      const m = new THREE.Mesh(
+        new THREE.SphereGeometry(0.45, 16, 16),
+        new THREE.MeshBasicMaterial({ color, depthTest: false })
+      );
+      m.position.set(pt.x, pt.y, pt.z);
+      m.renderOrder = 100;
+      dg.add(m);
+    };
+
+    if (drawRailingActive && drawnRailingPoints.length > 0) {
+      drawnRailingPoints.forEach((pt) => addMarker(pt, '#3B82F6'));
+      if (drawnRailingPoints.length >= 2) {
+        const lineGeo = new THREE.BufferGeometry().setFromPoints(
+          drawnRailingPoints.map((p) => new THREE.Vector3(p.x, p.y + 0.2, p.z))
+        );
+        dg.add(new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: '#3B82F6', depthTest: false })));
+      }
+    }
+
+    if (calibrateOpen && calibratingPoints.length > 0) {
+      calibratingPoints.forEach((pt) => addMarker(pt, '#22D3EE'));
+      if (calibratingPoints.length === 2) {
+        const lineGeo = new THREE.BufferGeometry().setFromPoints(
+          calibratingPoints.map((p) => new THREE.Vector3(p.x, p.y, p.z))
+        );
+        dg.add(new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: '#22D3EE', depthTest: false })));
+      }
+    }
+  }, [drawRailingActive, drawnRailingPoints, calibrateOpen, calibratingPoints]);
+
+  // =========================================================================
+  // CAMERA SHORTCUTS (Front, Left, Right, Back, Top, Reset View)
+  // =========================================================================
+  const setCameraView = (view: 'front' | 'left' | 'right' | 'back' | 'top' | 'reset') => {
+    const cam = cameraRef.current;
+    const ctrl = controlsRef.current;
+    if (!cam || !ctrl || !model) return;
+    const d = Math.max(46, model.houseWidthFt * 1.2 + model.houseDepthFt * 0.5);
+    const ty = model.storeys * model.storeyHeightFt * 0.44;
+    if (view === 'reset' || view === 'front') {
+      cam.position.set(model.alignedCamera.position.x, model.alignedCamera.position.y, model.alignedCamera.position.z);
+      ctrl.target.set(model.alignedCamera.target.x, model.alignedCamera.target.y, model.alignedCamera.target.z);
+    } else if (view === 'left') {
+      cam.position.set(-d, ty + 4, 8);
+      ctrl.target.set(0, ty, 2);
+    } else if (view === 'right') {
+      cam.position.set(d, ty + 4, 8);
+      ctrl.target.set(0, ty, 2);
+    } else if (view === 'back') {
+      cam.position.set(0, ty + 5, -d);
+      ctrl.target.set(0, ty, 0);
+    } else if (view === 'top') {
+      cam.position.set(0, d * 1.25, 10);
+      ctrl.target.set(0, 0, 4);
+    }
+    ctrl.update();
+  };
+
+  // =========================================================================
+  // SELECTED PART & COMPATIBLE CATALOG PRODUCTS
+  // =========================================================================
+  const selectedPart = useMemo(
+    () => model?.editableParts.find((p) => p.id === selectedPartId) || null,
+    [model, selectedPartId]
+  );
+
+  const compatibleProducts = useMemo(() => {
+    if (!selectedPart) return [];
+    const meta = HOUSE_PART_CATEGORY_META[selectedPart.category];
+    const matched = products.filter((p) => {
+      const hay = `${p.name} ${p.item} ${p.category} ${p.subcategory || ''} ${p.productCode}`.toLowerCase();
+      return meta.keywords.some((kw) => hay.includes(kw));
+    });
+    return matched.length > 0 ? matched : products.slice(0, 12);
+  }, [selectedPart, products]);
+
+  const handlePreviewProduct = (prod: Product) => {
+    if (!selectedPart) return;
+    const fitWarning = checkProductFitForPart(selectedPart, prod.name);
+    const hasGlb = Boolean((prod as any).glbUrl);
+    const hasPng = Boolean((prod as any).transparentPngUrl);
+    const sel: PlacedProductSelection = {
+      partId: selectedPart.id,
+      productId: prod.id,
+      productCode: prod.productCode || 'MSF',
+      productName: prod.name,
+      category: selectedPart.category,
+      thumbnail: prod.frontImage || prod.images?.[0] || '',
+      pricePerSqFt: prod.pricePerSqFt || 2500,
+      material: prod.materials?.[0] || 'Mild Steel',
+      finish: prod.finishes?.[0] || 'Electrostatic Powder Coat',
+      assetMode: hasGlb ? '3d_glb' : hasPng ? '2d_image_preview' : '3d_procedural',
+      glbUrl: (prod as any).glbUrl,
+      transparentPngUrl: (prod as any).transparentPngUrl,
+      fitWarning,
+      confirmed: false,
+      updatedAt: Date.now(),
+    };
+    setPreviewSelection(sel);
+  };
+
+  const handleApplyProduct = () => {
+    if (!previewSelection) return;
+    pushHistory();
+    const confirmedSel: PlacedProductSelection = { ...previewSelection, confirmed: true, updatedAt: Date.now() };
+    setPlacements((prev) => ({ ...prev, [confirmedSel.partId]: confirmedSel }));
+    setModel((prev) =>
+      prev
+        ? {
+            ...prev,
+            editableParts: prev.editableParts.map((p) =>
+              p.id === confirmedSel.partId ? { ...p, needsReview: false } : p
+            ),
+          }
+        : prev
+    );
+    setPreviewSelection(null);
+    showToast(`Applied ${confirmedSel.productCode} (${confirmedSel.productName}) to ${selectedPart?.label}.`);
+  };
+
+  const handleCancelPreview = () => {
+    setPreviewSelection(null);
+  };
+
+  const handleRemoveFromSelectedPart = () => {
+    if (!selectedPart) return;
+    pushHistory();
+    setPreviewSelection(null);
+    if (placements[selectedPart.id]) {
+      setPlacements((prev) => {
+        const next = { ...prev };
+        delete next[selectedPart.id];
+        return next;
+      });
+      showToast(`Removed selected design from ${selectedPart.label}.`);
+    } else if (selectedPart.isCustomAdded && model) {
+      setModel({
+        ...model,
+        editableParts: model.editableParts.filter((p) => p.id !== selectedPart.id),
+      });
+      setSelectedPartId(null);
+      showToast(`Deleted custom section ${selectedPart.label}.`);
+    }
+  };
+
+  // Undo / Redo / Reset Design
+  const handleUndo = () => {
+    if (historyPast.length === 0 || !model) return;
+    const prev = historyPast[historyPast.length - 1];
+    setHistoryFuture((f) => [
+      { parts: JSON.parse(JSON.stringify(model.editableParts)), placements: JSON.parse(JSON.stringify(placements)) },
+      ...f.slice(0, 24),
+    ]);
+    setHistoryPast((p) => p.slice(0, -1));
+    setModel({ ...model, editableParts: prev.parts });
+    setPlacements(prev.placements);
+    setPreviewSelection(null);
+  };
+
+  const handleRedo = () => {
+    if (historyFuture.length === 0 || !model) return;
+    const next = historyFuture[0];
+    setHistoryPast((p) => [
+      ...p,
+      { parts: JSON.parse(JSON.stringify(model.editableParts)), placements: JSON.parse(JSON.stringify(placements)) },
+    ]);
+    setHistoryFuture((f) => f.slice(1));
+    setModel({ ...model, editableParts: next.parts });
+    setPlacements(next.placements);
+    setPreviewSelection(null);
+  };
+
+  const handleResetDesign = () => {
+    if (!model) return;
+    pushHistory();
+    setPlacements({});
+    setPreviewSelection(null);
+    setModel({
+      ...model,
+      editableParts: model.editableParts.filter((p) => !p.isCustomAdded),
+    });
+    showToast('Design reset to base reconstructed house.');
+  };
+
+  // Finish "Draw Railing" custom path (supports start, optional corners, end + slopes!)
+  const handleFinishDrawnRailing = () => {
+    if (!model || drawnRailingPoints.length < 2) {
+      showToast('Click at least a start point and an end point on the 3D house to draw a railing.');
+      return;
+    }
+    pushHistory();
+    let totalLen = 0;
+    for (let i = 1; i < drawnRailingPoints.length; i++) {
+      const a = drawnRailingPoints[i - 1];
+      const b = drawnRailingPoints[i];
+      totalLen += Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    }
+    const mid = drawnRailingPoints[Math.floor(drawnRailingPoints.length / 2)];
+    const newId = `part-custom-railing-${Date.now()}`;
+    const newPart: HouseEditablePart = {
+      id: newId,
+      category: drawRailingCategory,
+      label: `Custom ${drawRailingCategory === 'stair_railing' ? 'Stair' : 'Balcony'} Railing (${totalLen.toFixed(1)}ft)`,
+      side: 'front',
+      mountingRule: 'edge_path',
+      position: { x: mid.x, y: mid.y + 1.7, z: mid.z },
+      rotationY: 0,
+      widthFt: Number(totalLen.toFixed(1)),
+      heightFt: drawRailingCategory === 'stair_railing' ? 3.2 : 3.5,
+      depthFt: 0.2,
+      pathPoints: [...drawnRailingPoints],
+      observed: true,
+      isCustomAdded: true,
+    };
+    setModel({ ...model, editableParts: [...model.editableParts, newPart] });
+    setSelectedPartId(newId);
+    setDrawRailingActive(false);
+    setDrawnRailingPoints([]);
+    showToast(`Custom ${newPart.label} created! Choose a railing style from the sidebar.`);
+  };
+
+  // Add Missing Area (e.g., add a spiral stair, window grille, facade panel, balcony railing)
+  const handleAddMissingArea = () => {
+    if (!model) return;
+    pushHistory();
+    const meta = HOUSE_PART_CATEGORY_META[newAreaCategory];
+    const halfD = model.houseDepthFt / 2;
+    const halfW = model.houseWidthFt / 2;
+    const newId = `part-added-${newAreaCategory}-${Date.now()}`;
+    const isRailing = newAreaCategory === 'balcony_railing' || newAreaCategory === 'stair_railing';
+    const isSpiral = newAreaCategory === 'spiral_stair';
+    const pos: Vec3 = isSpiral
+      ? { x: -halfW - 3.2, y: 0, z: 4 }
+      : newAreaCategory === 'main_gate' || newAreaCategory === 'pedestrian_gate' || newAreaCategory === 'boundary_insert'
+      ? { x: 0, y: meta.defaultHeightFt / 2, z: halfD + 9.5 }
+      : { x: 0, y: model.storeyHeightFt * 0.55, z: halfD + 0.25 };
+
+    const newPart: HouseEditablePart = {
+      id: newId,
+      category: newAreaCategory,
+      label: `Added ${meta.label}`,
+      side: isSpiral ? 'left' : 'front',
+      mountingRule: meta.mountingRule,
+      position: pos,
+      rotationY: isSpiral ? -Math.PI / 2 : 0,
+      widthFt: isSpiral ? 5.2 : 8.0,
+      heightFt: isSpiral ? model.storeyHeightFt : meta.defaultHeightFt,
+      depthFt: isSpiral ? 5.2 : 0.25,
+      landingHeightFt: isSpiral ? model.storeyHeightFt : undefined,
+      pathPoints: isRailing
+        ? [
+            { x: -6, y: model.storeyHeightFt + 0.3, z: halfD + 1.5 },
+            { x: 6, y: model.storeyHeightFt + 0.3, z: halfD + 1.5 },
+          ]
+        : undefined,
+      observed: true,
+      isCustomAdded: true,
+    };
+    setModel({ ...model, editableParts: [...model.editableParts, newPart] });
+    setSelectedPartId(newId);
+    setAddAreaOpen(false);
+    showToast(`Added ${meta.label}. Use "Correct Area" to fine-tune position or dimensions.`);
+  };
+
+  // Correct Area live edit
+  const updateSelectedPartGeometry = (patch: Partial<HouseEditablePart>) => {
+    if (!model || !selectedPart) return;
+    setModel({
+      ...model,
+      editableParts: model.editableParts.map((p) => (p.id === selectedPart.id ? { ...p, ...patch } : p)),
+    });
+  };
+
+  // Apply 2-Point Scale Calibration
+  const handleApplyScaleCalibration = () => {
+    if (calibratingPoints.length !== 2) {
+      showToast('Click two points on the 3D house (e.g., left and right gate pillars) first.');
+      return;
+    }
+    const rawFt = Math.hypot(
+      calibratingPoints[1].x - calibratingPoints[0].x,
+      calibratingPoints[1].y - calibratingPoints[0].y,
+      calibratingPoints[1].z - calibratingPoints[0].z
+    );
+    const knownVal = parseFloat(calibDistanceInput);
+    if (!Number.isFinite(knownVal) || knownVal <= 0 || rawFt < 0.2) return;
+    const targetFt = knownVal * UNIT_TO_FEET[calibration.unit];
+    const ratio = Math.max(0.4, Math.min(2.5, targetFt / rawFt));
+    setCalibration((prev) => ({
+      ...prev,
+      calibrated: true,
+      pointA: calibratingPoints[0],
+      pointB: calibratingPoints[1],
+      knownDistanceInput: knownVal,
+      scaleFactor: Number(ratio.toFixed(3)),
+      note: `Calibrated to ${knownVal} ${prev.unit}`,
+    }));
+    setCalibrateOpen(false);
+    setCalibratingPoints([]);
+    showToast(`Scale calibrated to ${knownVal} ${calibration.unit} (×${ratio.toFixed(2)}).`);
+  };
+
+  // =========================================================================
+  // SAVE PRIVATE PROJECT (Optimized Binary GLB + JSON) & REOPEN / DELETE
+  // =========================================================================
+  const handleSavePrivateProject = async () => {
+    if (!model) return;
+    try {
+      let glbBuf: ArrayBuffer | null = null;
+      if (houseRootRef.current) {
+        glbBuf = await exportHouseGroupToGLB(houseRootRef.current);
+      }
+      const id = projectId || `proj-${Date.now()}`;
+      setProjectId(id);
+      const proj: PrivateHouseProject = {
+        id,
+        ownerId,
+        name: projectName.trim() || 'My House Design',
+        createdAt: model.createdAt,
+        updatedAt: Date.now(),
+        frontPhotoDataUrl: uploadedPhotoUrl || '',
+        cleanedFrontTextureDataUrl: cleanedFrontTextureUrl || undefined,
+        extraPhotos,
+        model,
+        placements,
+        calibration,
+        externalProcessingConsented: externalAiConsent,
+      };
+      await savePrivateHouseProject(proj, glbBuf);
+      const list = await listPrivateHouseProjects(ownerId);
+      setSavedProjects(list);
+      showToast(
+        `Saved private project & optimized GLB (${glbBuf ? `${Math.round(glbBuf.byteLength / 1024)} KB` : 'JSON'}). Only visible in your private projects!`
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Could not save private project.');
+    }
+  };
+
+  const handleReopenProject = (proj: PrivateHouseProject) => {
+    setProjectId(proj.id);
+    setProjectName(proj.name);
+    setUploadedPhotoUrl(proj.frontPhotoDataUrl || null);
+    setCleanedFrontTextureUrl(proj.cleanedFrontTextureDataUrl || null);
+    setExtraPhotos(proj.extraPhotos || {});
+    setModel(proj.model);
+    setPlacements(proj.placements || {});
+    setCalibration(proj.calibration);
+    setSelectedPartId(null);
+    setPreviewSelection(null);
+    setSavedProjectsOpen(false);
+    setCompareMode('3d');
+    showToast(`Reopened private project: ${proj.name}`);
+  };
+
+  const handleDeleteProject = async (id: string) => {
+    await deletePrivateHouseProject(id);
+    const list = await listPrivateHouseProjects(ownerId);
+    setSavedProjects(list);
+    if (projectId === id) {
+      setModel(null);
+      setUploadedPhotoUrl(null);
+      setPlacements({});
+      setProjectId('');
+    }
+    showToast('Private project & uploaded photo data deleted.');
+  };
+
+  // =========================================================================
+  // CLEAN PNG PREVIEW EXPORT (No menus, no blue selection outline, preserves Estimated notice!)
+  // =========================================================================
+  const handleDownloadCleanPreview = () => {
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    const camera = cameraRef.current;
+    const partsGroup = partsGroupRef.current;
+    if (!renderer || !scene || !camera || !model) return;
+
+    // Hide any blue selection outlines before clean frame capture
+    const hiddenOutlines: THREE.Object3D[] = [];
+    partsGroup?.traverse((obj) => {
+      if (obj.name === '__selection_outline__' && obj.visible) {
+        obj.visible = false;
+        hiddenOutlines.push(obj);
+      }
+    });
+
+    renderer.render(scene, camera);
+    const srcCanvas = renderer.domElement;
+
+    const out = document.createElement('canvas');
+    out.width = srcCanvas.width;
+    out.height = srcCanvas.height;
+    const ctx = out.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(srcCanvas, 0, 0);
+      // Preserve estimated-view / approximate scale notice cleanly in bottom-left corner
+      const notices: string[] = [];
+      if (model.estimatedSides.length > 0) {
+        notices.push(`Estimated view: ${model.estimatedSides.join('/')} side(s) inferred`);
+      }
+      if (!calibration.calibrated) {
+        notices.push('Dimensions: Approximate (confirm on-site before fabrication)');
+      }
+      if (model.isDemoModel) {
+        notices.push('Demo Sample Model');
+      }
+      if (notices.length > 0) {
+        const text = notices.join('  •  ');
+        ctx.font = 'bold 14px Inter, sans-serif';
+        const tw = ctx.measureText(text).width + 28;
+        ctx.fillStyle = 'rgba(7, 13, 25, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect(18, out.height - 46, tw, 30, 8);
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.fillText(text, 32, out.height - 26);
+      }
+    }
+
+    // Restore selection outlines
+    hiddenOutlines.forEach((o) => {
+      o.visible = true;
+    });
+    renderer.render(scene, camera);
+
+    const url = out.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${projectName.replace(/\s+/g, '-').toLowerCase()}-preview.png`;
+    a.click();
+    showToast('Clean PNG preview downloaded (without menus or selection outlines).');
+  };
+
+  // =========================================================================
+  // CHECKOUT / CART / WHATSAPP INQUIRY BRIDGE (Requires confirmed measurements!)
+  // =========================================================================
+  const confirmedSelections = useMemo(
+    () => Object.values(placements).filter((s) => s.confirmed),
+    [placements]
+  );
+
+  const totalEstimatedPKR = useMemo(() => {
+    if (!model) return 0;
+    const sf = calibration.scaleFactor || 1;
+    return confirmedSelections.reduce((sum, sel) => {
+      const part = model.editableParts.find((p) => p.id === sel.partId);
+      if (!part) return sum;
+      const area = Math.max(4, part.widthFt * sf * part.heightFt * sf);
+      return sum + Math.round(area * (sel.pricePerSqFt || 2500));
+    }, 0);
+  }, [confirmedSelections, model, calibration.scaleFactor]);
+
+  const handleSendToCartOrQuote = async (target: 'cart' | 'whatsapp') => {
+    if (!model || confirmedSelections.length === 0) {
+      showToast('Select at least one section on your 3D house and apply a Mughal Steel product first.');
+      return;
+    }
+    if (!calibration.confirmedForFabrication) {
+      showToast('Please tick "Confirm measurements / request site laser verification" before ordering fabrication.');
+      return;
+    }
+    const sf = calibration.scaleFactor || 1;
+    const cal = {
+      buildingWidthFt: Math.round(model.houseWidthFt * sf),
+      buildingDepthFt: Math.round(model.houseDepthFt * sf),
+      floorCount: model.storeys,
+      floorHeightFt: model.storeyHeightFt,
+      referenceMode: calibration.calibrated ? ('known_reference' as const) : ('estimated_preview' as const),
+      referenceNote: calibration.note,
+    };
+
+    const studioLines = confirmedSelections.map((sel) => {
+      const part = model.editableParts.find((p) => p.id === sel.partId)!;
+      const matchedProd = products.find((p) => p.id === sel.productId) || products[0];
+      const wFt = Number((part.widthFt * sf).toFixed(2));
+      const hFt = Number((part.heightFt * sf).toFixed(2));
+      return computeStudioLine({
+        start: { x: -wFt / 2, y: 0, z: 0 },
+        end: { x: wFt / 2, y: 0, z: 0 },
+        buildingSide: part.side === 'roof' ? 'front' : part.side,
+        surfaceName: part.label,
+        product: matchedProd,
+        materialName: sel.material,
+        gaugeLabel: '14-Gauge',
+        coating: sel.finish,
+        heightFt: hFt,
+        quantity: 1,
+        calibration: cal,
+      });
+    });
+
+    const saved = await addStudio3DDesign({
+      title: projectName,
+      customerName: user?.displayName || user?.firstName || 'House Configurator Client',
+      customerPhone: user?.phone || 'To be confirmed',
+      customerEmail: user?.email || '',
+      customerCity: 'Rawalpindi / Islamabad',
+      projectCategory: `${model.storeys}-Storey Exterior`,
+      calibration: cal,
+      scanImages: {},
+      lines: studioLines,
+      totalItems: studioLines.length,
+      totalLines: studioLines.length,
+      totalSqFt: studioLines.reduce((a, b) => a + b.areaSqFt, 0),
+      totalRunningFt: 0,
+      estimatedTotalPKR: totalEstimatedPKR,
+      siteInstallation: true,
+      status: 'saved',
+    });
+
+    if (target === 'cart') {
+      addStudio3DDesignToCart(studioLines, saved.designCode, saved.id);
+      setCartOpen(true);
+      showToast(`Added ${studioLines.length} customized house sections to Cart (${saved.designCode})!`);
+    } else {
+      let msg = `*MUGHAL STEEL — DESIGN YOUR HOUSE 3D QUOTATION*\nRef: ${saved.designCode}\nHouse: ${projectName} (${model.storeys}-Storey)\nScale: ${calibration.calibrated ? calibration.note : 'Approximate — Site verification requested'}\n\n`;
+      confirmedSelections.forEach((sel, idx) => {
+        const part = model.editableParts.find((p) => p.id === sel.partId);
+        msg += `${idx + 1}. ${part?.label}: *${sel.productCode}* — ${sel.productName} (${formatSpan((part?.widthFt || 8) * sf, calibration.unit, calibration.calibrated)})\n`;
+      });
+      msg += `\n*Estimated Total:* Rs. ${totalEstimatedPKR.toLocaleString()}`;
+      window.open(getWhatsAppUrl(msg), '_blank');
+    }
+  };
+
+  const toggleFullscreen = async () => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    try {
+      if (!document.fullscreenElement) {
+        await el.requestFullscreen();
+        setIsFullscreen(true);
+      } else {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch {
+      setIsFullscreen((v) => !v);
+    }
+  };
+
+  const isBusy =
+    jobStage === 'finding_house' ||
+    jobStage === 'building_exterior' ||
+    jobStage === 'locating_parts' ||
+    jobStage === 'opening_design';
+
+  return (
+    <div
+      ref={wrapperRef}
+      className={`space-y-4 ${isFullscreen ? 'fixed inset-0 z-50 bg-[#070C15] p-4 overflow-y-auto' : ''}`}
+    >
+      {/* Hidden File Inputs (JPG, PNG, WebP) */}
+      <input
+        ref={frontFileRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFrontPhotoInput(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={cameraFileRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleFrontPhotoInput(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={extraFileRef}
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleExtraSideUpload(f, extraTargetSideRef.current);
+          e.target.value = '';
+        }}
+      />
+
+      {/* ============================================================ */}
+      {/* TOP BAR: UPLOAD / TAKE PHOTO / PRIVATE PROJECTS / TRY DEMO   */}
+      {/* ============================================================ */}
+      <div className="bg-[#0B1324] border border-slate-700/80 rounded-2xl p-4 shadow-xl space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#F5C542] text-[#070C15] flex items-center justify-center shrink-0 shadow">
+              <Box className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-extrabold text-white tracking-tight">
+                Design Your House — Automatic Photo-to-3D Exterior Configurator
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Upload one clear front photo showing roofline, ground &amp; full facade. Automatically builds your private editable 3D house.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => frontFileRef.current?.click()}
+              className="px-3.5 py-2 rounded-xl bg-[#F5C542] hover:brightness-110 disabled:opacity-50 text-[#070C15] text-xs font-extrabold flex items-center gap-1.5 shadow cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Upload Your House Photo</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => cameraFileRef.current?.click()}
+              className="px-3 py-2 rounded-xl bg-[#142038] border border-slate-700 hover:border-[#F5C542] text-slate-100 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5 text-[#F5C542]" />
+              <span>Take a Photo</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSavedProjectsOpen((v) => !v)}
+              className="px-3 py-2 rounded-xl bg-[#142038] border border-slate-700 hover:border-blue-400 text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-blue-400" />
+              <span>My Projects ({savedProjects.length})</span>
+            </button>
+
+            {onSwitchTo2DFallback && (
+              <button
+                type="button"
+                onClick={() => onSwitchTo2DFallback(uploadedPhotoUrl)}
+                className="px-3 py-2 rounded-xl bg-[#142038] border border-slate-700 hover:border-emerald-400 text-emerald-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>Try on Original Photo (2D Mode)</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Privacy disclosure & optional extra views when a house photo is loaded */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800 text-[11px] text-slate-300">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={externalAiConsent}
+              onChange={(e) => setExternalAiConsent(e.target.checked)}
+              className="accent-[#F5C542]"
+            />
+            <span>
+              Allow server-side exterior analysis
+              {serverCaps?.visionAiConfigured ? ` (${serverCaps.visionProvider})` : ' (private server structural analysis)'}. Customer houses stay private &amp; are never published publicly.
+            </span>
+          </label>
+
+          {model && !model.isDemoModel && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-mono uppercase text-slate-400">Refine Coverage:</span>
+              {(['left', 'right', 'rear', 'angled'] as const).map((side) => (
+                <button
+                  key={side}
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => {
+                    extraTargetSideRef.current = side;
+                    extraFileRef.current?.click();
+                  }}
+                  className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase border cursor-pointer ${
+                    extraPhotos[side]
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                      : 'bg-[#121D33] border-slate-700 text-slate-300 hover:border-[#F5C542]'
+                  }`}
+                >
+                  {extraPhotos[side] ? `✓ ${side}` : `+ ${side} photo`}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* PRIVATE SAVED PROJECTS DRAWER */}
+      {savedProjectsOpen && (
+        <div className="bg-[#0B1324] border border-blue-500/40 rounded-2xl p-4 space-y-3 shadow-xl">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-extrabold text-blue-300 uppercase tracking-wider flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4" />
+              <span>Your Private House Projects (Never Published to Public Catalog)</span>
+            </span>
+            <button type="button" onClick={() => setSavedProjectsOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          {savedProjects.length === 0 ? (
+            <p className="text-xs text-slate-400">No saved private house projects yet. Upload your house photo to create one automatically.</p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {savedProjects.map((proj) => (
+                <div key={proj.id} className="p-3 rounded-xl bg-[#070D19] border border-slate-800 flex items-center gap-3">
+                  {proj.frontPhotoDataUrl && (
+                    <img src={proj.frontPhotoDataUrl} alt={proj.name} className="w-14 h-11 rounded object-cover border border-slate-700 shrink-0" />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-white truncate">{proj.name}</div>
+                    <div className="text-[10px] text-slate-400 font-mono">
+                      {proj.model.storeys}-Storey • {Object.keys(proj.placements || {}).length} items
+                    </div>
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleReopenProject(proj)}
+                        className="px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-bold cursor-pointer"
+                      >
+                        Reopen
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteProject(proj.id)}
+                        className="px-2 py-0.5 rounded bg-red-600/20 hover:bg-red-600/40 text-red-300 text-[10px] font-bold cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {toast && (
+        <div className="px-4 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>{toast}</span>
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* RECONSTRUCTION PROGRESS / QUALITY REJECTION / MULTI-BUILDING */}
+      {/* ============================================================ */}
+      {isBusy && (
+        <div className="bg-[#0B1324] border border-[#F5C542]/50 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+          <RefreshCw className="w-8 h-8 text-[#F5C542] animate-spin mx-auto" />
+          <div>
+            <div className="text-sm font-extrabold text-white">
+              {jobStage === 'finding_house' && 'Finding the house'}
+              {jobStage === 'building_exterior' && 'Building the 3D exterior'}
+              {jobStage === 'locating_parts' && 'Locating gates and railings'}
+              {jobStage === 'opening_design' && 'Opening your design'}
+            </div>
+            <p className="text-xs text-slate-400 mt-1">Running server-side architectural exterior reconstruction...</p>
+          </div>
+          <div className="max-w-md mx-auto w-full h-2.5 rounded-full bg-slate-800 overflow-hidden">
+            <div className="h-full bg-[#F5C542] transition-all duration-300" style={{ width: `${jobProgress}%` }} />
+          </div>
+          <button
+            type="button"
+            onClick={handleCancelJob}
+            className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+          >
+            Cancel Generation
+          </button>
+        </div>
+      )}
+
+      {(jobStage === 'failed' || jobStage === 'rejected_quality') && (
+        <div className="bg-[#0B1324] border border-red-500/50 rounded-2xl p-5 space-y-3 shadow-xl">
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-400 shrink-0 mt-0.5" />
+            <div className="space-y-1 flex-1">
+              <div className="text-sm font-extrabold text-red-200">
+                {jobStage === 'rejected_quality'
+                  ? 'Photo Quality Check Failed — Please Retake'
+                  : '3D Reconstruction Job Failed'}
+              </div>
+              <p className="text-xs text-slate-300">{jobError}</p>
+              {qualityReport && qualityReport.retakeReasons.length > 0 && (
+                <ul className="list-disc list-inside text-xs text-amber-200 space-y-0.5 pt-1">
+                  {qualityReport.retakeReasons.map((r, i) => (
+                    <li key={i}>{r}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {jobStage === 'failed' && uploadedPhotoUrl && uploadedPixelGrid && (
+              <button
+                type="button"
+                onClick={() =>
+                  void runServerReconstruction({
+                    photoDataUrl: uploadedPhotoUrl,
+                    pixelGrid: uploadedPixelGrid,
+                  })
+                }
+                className="px-4 py-2 rounded-xl bg-[#F5C542] text-[#070C15] text-xs font-extrabold cursor-pointer"
+              >
+                Retry Reconstruction (Without Re-Uploading)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => frontFileRef.current?.click()}
+              className="px-4 py-2 rounded-xl bg-[#142038] border border-slate-700 text-white text-xs font-bold cursor-pointer"
+            >
+              Upload Clearer Photo
+            </button>
+            {onSwitchTo2DFallback && (
+              <button
+                type="button"
+                onClick={() => onSwitchTo2DFallback(uploadedPhotoUrl)}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+              >
+                Use 2D Mode (Try on Original Photo)
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {jobStage === 'needs_selection' && uploadedPhotoUrl && qualityReport && (
+        <div className="bg-[#0B1324] border border-blue-500/60 rounded-2xl p-5 space-y-3">
+          <div className="text-sm font-extrabold text-white">
+            Multiple Buildings Detected — Tap Your House to Reconstruct
+          </div>
+          <div className="relative max-w-2xl mx-auto rounded-xl overflow-hidden border border-slate-700">
+            <img src={uploadedPhotoUrl} alt="Select your house" className="w-full h-auto block" />
+            {qualityReport.buildingCandidates.map((cand) => (
+              <button
+                key={cand.id}
+                type="button"
+                onClick={() => {
+                  if (uploadedPixelGrid) {
+                    void runServerReconstruction({
+                      photoDataUrl: uploadedPhotoUrl,
+                      pixelGrid: uploadedPixelGrid,
+                      selectedBuildingBBox: cand.bbox,
+                    });
+                  }
+                }}
+                style={{
+                  left: `${cand.bbox.x * 100}%`,
+                  top: `${cand.bbox.y * 100}%`,
+                  width: `${cand.bbox.w * 100}%`,
+                  height: `${cand.bbox.h * 100}%`,
+                }}
+                className="absolute border-2 border-blue-400 bg-blue-500/20 hover:bg-blue-500/35 flex items-center justify-center cursor-pointer transition"
+              >
+                <span className="px-2.5 py-1 rounded-lg bg-blue-600 text-white text-xs font-extrabold shadow">
+                  Tap {cand.label}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* EMPTY STATE (No Fake Auto-Loaded Sample House!)              */}
+      {/* ============================================================ */}
+      {!model && !isBusy && jobStage !== 'needs_selection' && (
+        <div className="bg-[#0B1324] border border-slate-700/80 rounded-2xl p-8 text-center space-y-5 shadow-xl">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-[#F5C542]/15 border border-[#F5C542]/50 flex items-center justify-center text-[#F5C542]">
+            <Camera className="w-7 h-7" />
+          </div>
+          <div className="max-w-xl mx-auto space-y-1.5">
+            <h3 className="text-lg font-extrabold text-white">Upload One Ordinary Photo of Your House</h3>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Stand across the street and capture the full front from ground to roofline (JPG, PNG, or WebP). Our server automatically builds an editable 3D exterior where every gate, grille, balcony railing, and stair section can be clicked and customized in real time.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => frontFileRef.current?.click()}
+              className="px-5 py-3 rounded-xl bg-[#F5C542] hover:brightness-110 text-[#070C15] text-xs font-extrabold uppercase tracking-wider flex items-center gap-2 shadow-lg cursor-pointer"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Upload Your House Photo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => cameraFileRef.current?.click()}
+              className="px-5 py-3 rounded-xl bg-[#142038] border border-slate-700 hover:border-[#F5C542] text-white text-xs font-extrabold uppercase tracking-wider flex items-center gap-2 cursor-pointer"
+            >
+              <Camera className="w-4 h-4 text-[#F5C542]" />
+              <span>Take a Photo</span>
+            </button>
+          </div>
+
+          <div className="pt-4 border-t border-slate-800 flex flex-wrap items-center justify-center gap-3 text-xs">
+            <span className="text-slate-400">Want to explore controls before uploading your house?</span>
+            <button
+              type="button"
+              onClick={() => {
+                const demo = buildSampleDemoHouseModel();
+                setModel(demo);
+                setProjectName('Demo Sample Villa (Try Demo)');
+                setProjectId('');
+                setUploadedPhotoUrl(null);
+                setCleanedFrontTextureUrl(null);
+                setPlacements({});
+                setSelectedPartId(null);
+                showToast('Loaded separate Demo Sample House ("Try Demo"). Upload your own photo for automatic reconstruction.');
+              }}
+              className="px-3.5 py-1.5 rounded-lg bg-[#121D33] border border-slate-600 hover:border-[#F5C542] text-slate-200 hover:text-[#F5C542] font-bold cursor-pointer"
+            >
+              Try Demo
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* ACTIVE 3D HOUSE CONFIGURATOR WORKSPACE                       */}
+      {/* ============================================================ */}
+      {model && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+          {/* LEFT 8 COLS: 360° 3D VIEWPORT + TOOL RIBBON */}
+          <div className="xl:col-span-8 space-y-3">
+            {/* ACTION TOOLBAR */}
+            <div className="bg-[#0B1324] border border-slate-700/80 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1">
+                {(['front', 'left', 'right', 'back', 'top', 'reset'] as const).map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setCameraView(v)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#142038] hover:bg-[#F5C542] text-slate-200 hover:text-[#070C15] text-[10px] font-extrabold uppercase cursor-pointer transition"
+                  >
+                    {v === 'reset' ? 'Reset View' : v}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {uploadedPhotoUrl && (
+                  <div className="flex bg-[#070D19] border border-slate-700 rounded-lg p-0.5 text-[10px] font-bold">
+                    {(
+                      [
+                        { id: '3d', label: '3D' },
+                        { id: 'split', label: 'Compare' },
+                        { id: 'original', label: 'Original' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setCompareMode(m.id)}
+                        className={`px-2 py-1 rounded uppercase cursor-pointer ${
+                          compareMode === m.id ? 'bg-[#F5C542] text-[#070C15]' : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={historyPast.length === 0}
+                  onClick={handleUndo}
+                  title="Undo"
+                  className="p-1.5 rounded-lg bg-[#142038] border border-slate-700 disabled:opacity-35 text-slate-200 hover:text-[#F5C542] cursor-pointer"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={historyFuture.length === 0}
+                  onClick={handleRedo}
+                  title="Redo"
+                  className="p-1.5 rounded-lg bg-[#142038] border border-slate-700 disabled:opacity-35 text-slate-200 hover:text-[#F5C542] cursor-pointer"
+                >
+                  <Redo2 className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetDesign}
+                  title="Reset Design"
+                  className="px-2 py-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-200 hover:text-red-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSavePrivateProject()}
+                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
+                >
+                  <Save className="w-3 h-3" />
+                  <span>Save</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCleanPreview}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>PNG Preview</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  title="Fullscreen"
+                  className="p-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-200 hover:text-[#F5C542] cursor-pointer"
+                >
+                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            {/* 3D VIEWPORT WITH ORIGINAL/3D COMPARISON */}
+            <div className={`relative w-full rounded-2xl overflow-hidden border border-slate-700 bg-[#0B1220] shadow-2xl ${isFullscreen ? 'h-[68vh]' : 'h-[470px] sm:h-[550px]'}`}>
+              <div ref={canvasMountRef} className="w-full h-full touch-none cursor-grab active:cursor-grabbing" />
+
+              {/* Original / Split Comparison Overlay */}
+              {uploadedPhotoUrl && compareMode !== '3d' && (
+                <div
+                  className="absolute inset-0 pointer-events-none overflow-hidden"
+                  style={{ clipPath: compareMode === 'split' ? `inset(0 ${100 - splitPercent}% 0 0)` : 'none' }}
+                >
+                  <img src={uploadedPhotoUrl} alt="Original house photo" className="w-full h-full object-cover" />
+                  <span className="absolute top-3 left-3 px-2.5 py-1 rounded bg-black/75 text-white text-[10px] font-mono font-bold uppercase">
+                    Original Photo
+                  </span>
+                </div>
+              )}
+
+              {uploadedPhotoUrl && compareMode === 'split' && (
+                <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 bg-black/80 px-4 py-1.5 rounded-full border border-white/20 flex items-center gap-2 text-[10px] text-white font-mono">
+                  <Columns className="w-3.5 h-3.5 text-[#F5C542]" />
+                  <span>Original</span>
+                  <input
+                    type="range"
+                    min={5}
+                    max={95}
+                    value={splitPercent}
+                    onChange={(e) => setSplitPercent(Number(e.target.value))}
+                    className="w-32 accent-[#F5C542]"
+                  />
+                  <span>3D Model</span>
+                </div>
+              )}
+
+              {/* TOP-LEFT STATUS BADGES (Observed vs Estimated + Approximate Scale + Demo Notice) */}
+              <div className="absolute top-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 pointer-events-none z-10">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-md border border-[#F5C542]/40 text-[10px] font-mono font-bold text-[#F5C542]">
+                    {model.storeys}-Storey • {model.roofShape.replace('_', ' ')} • {model.balconies.length} Balcony
+                  </span>
+                  {model.estimatedSides.length > 0 && (
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-500/20 backdrop-blur-md border border-amber-400/60 text-[10px] font-mono font-bold text-amber-200">
+                      Estimated view: {model.estimatedSides.join(', ')}
+                    </span>
+                  )}
+                  <span className={`px-2.5 py-1 rounded-lg backdrop-blur-md border text-[10px] font-mono font-bold ${
+                    calibration.calibrated
+                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                      : 'bg-slate-900/80 border-slate-600 text-slate-300'
+                  }`}>
+                    {calibration.calibrated ? `Calibrated (${calibration.note})` : 'Scale: Approximate'}
+                  </span>
+                  {model.isDemoModel && (
+                    <span className="px-2.5 py-1 rounded-lg bg-blue-600/85 text-white text-[10px] font-mono font-extrabold uppercase">
+                      Demo Model
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* BOTTOM TOOL MODE PROMPT */}
+              <div className="absolute bottom-3 left-3 z-10 pointer-events-none">
+                <div className="px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] text-slate-200">
+                  {drawRailingActive
+                    ? `Draw Railing: Click points on 3D model (${drawnRailingPoints.length} pts placed)`
+                    : calibrateOpen
+                    ? `Calibrate Scale: Click 2 points of a known distance (${calibratingPoints.length}/2)`
+                    : 'Click or tap any gate, grille, railing or stair to outline in blue & swap designs'}
+                </div>
+              </div>
+            </div>
+
+            {/* PRECISION EDIT TOOLS BAR (Draw Railing, Add Missing Area, Correct Area, Calibrate Scale) */}
+            <div className="bg-[#0B1324] border border-slate-700/80 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCalibrateOpen(false);
+                    setDrawRailingActive((v) => !v);
+                    setDrawnRailingPoints([]);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 border cursor-pointer ${
+                    drawRailingActive
+                      ? 'bg-blue-600 border-blue-400 text-white'
+                      : 'bg-[#142038] border-slate-700 text-slate-200 hover:border-blue-400'
+                  }`}
+                >
+                  <PenTool className="w-3.5 h-3.5" />
+                  <span>{drawRailingActive ? 'Cancel Draw Railing' : 'Draw Railing'}</span>
+                </button>
+
+                {drawRailingActive && (
+                  <>
+                    <select
+                      value={drawRailingCategory}
+                      onChange={(e) => setDrawRailingCategory(e.target.value as any)}
+                      className="px-2 py-1.5 rounded-lg bg-[#070D19] border border-blue-500 text-white text-xs"
+                    >
+                      <option value="balcony_railing">Balcony / Terrace Railing</option>
+                      <option value="stair_railing">Sloped Staircase Railing</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={drawnRailingPoints.length < 2}
+                      onClick={handleFinishDrawnRailing}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-extrabold cursor-pointer"
+                    >
+                      Finish Railing ({drawnRailingPoints.length} pts) ✓
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setAddAreaOpen((v) => !v)}
+                  className="px-3 py-1.5 rounded-lg bg-[#142038] border border-slate-700 hover:border-[#F5C542] text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#F5C542]" />
+                  <span>Add Missing Area</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!selectedPart}
+                  onClick={() => setCorrectAreaOpen((v) => !v)}
+                  className="px-3 py-1.5 rounded-lg bg-[#142038] border border-slate-700 disabled:opacity-40 hover:border-[#F5C542] text-slate-200 font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sliders className="w-3.5 h-3.5 text-[#F5C542]" />
+                  <span>Correct Area</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawRailingActive(false);
+                    setCalibrateOpen((v) => !v);
+                    setCalibratingPoints([]);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg font-bold flex items-center gap-1.5 border cursor-pointer ${
+                    calibrateOpen
+                      ? 'bg-cyan-500 text-[#070D19] border-cyan-300'
+                      : 'bg-[#142038] border-slate-700 text-cyan-200 hover:border-cyan-400'
+                  }`}
+                >
+                  <Ruler className="w-3.5 h-3.5" />
+                  <span>Calibrate Scale</span>
+                </button>
+              </div>
+
+              <span className="text-[10px] font-mono text-slate-400">{model.engineLabel}</span>
+            </div>
+
+            {/* OPTIONAL PANELS: ADD AREA / CORRECT AREA / SCALE CALIBRATION */}
+            {addAreaOpen && (
+              <div className="p-3.5 rounded-xl bg-[#0B1324] border border-[#F5C542]/50 flex flex-wrap items-center gap-2.5 text-xs">
+                <span className="font-bold text-[#F5C542]">Add product area:</span>
+                <select
+                  value={newAreaCategory}
+                  onChange={(e) => setNewAreaCategory(e.target.value as HousePartCategory)}
+                  className="px-2.5 py-1.5 rounded-lg bg-[#070D19] border border-slate-700 text-white"
+                >
+                  {(Object.keys(HOUSE_PART_CATEGORY_META) as HousePartCategory[]).map((cat) => (
+                    <option key={cat} value={cat}>{HOUSE_PART_CATEGORY_META[cat].label}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={handleAddMissingArea}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#F5C542] text-[#070D19] font-extrabold cursor-pointer"
+                >
+                  Add to 3D House
+                </button>
+              </div>
+            )}
+
+            {correctAreaOpen && selectedPart && (
+              <div className="p-3.5 rounded-xl bg-[#0B1324] border border-blue-500/60 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-extrabold text-blue-300 uppercase">Correct Area: {selectedPart.label}</span>
+                  <button type="button" onClick={() => setCorrectAreaOpen(false)} className="text-slate-400 hover:text-white cursor-pointer">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">Category</label>
+                    <select
+                      value={selectedPart.category}
+                      onChange={(e) => updateSelectedPartGeometry({ category: e.target.value as HousePartCategory })}
+                      className="w-full px-2 py-1 rounded bg-[#070D19] border border-slate-700 text-white text-[11px]"
+                    >
+                      {(Object.keys(HOUSE_PART_CATEGORY_META) as HousePartCategory[]).map((cat) => (
+                        <option key={cat} value={cat}>{HOUSE_PART_CATEGORY_META[cat].shortLabel}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">Width (ft)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="2"
+                      max="40"
+                      value={selectedPart.widthFt}
+                      onChange={(e) => updateSelectedPartGeometry({ widthFt: Math.max(2, Number(e.target.value) || 4) })}
+                      className="w-full px-2 py-1 rounded bg-[#070D19] border border-slate-700 text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">Height (ft)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="2"
+                      max="25"
+                      value={selectedPart.heightFt}
+                      onChange={(e) => updateSelectedPartGeometry({ heightFt: Math.max(2, Number(e.target.value) || 4) })}
+                      className="w-full px-2 py-1 rounded bg-[#070D19] border border-slate-700 text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">Left/Right (X)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={selectedPart.position.x}
+                      onChange={(e) =>
+                        updateSelectedPartGeometry({
+                          position: { ...selectedPart.position, x: Number(e.target.value) || 0 },
+                        })
+                      }
+                      className="w-full px-2 py-1 rounded bg-[#070D19] border border-slate-700 text-white font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-slate-400 mb-0.5">Height Pos (Y)</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={selectedPart.position.y}
+                      onChange={(e) =>
+                        updateSelectedPartGeometry({
+                          position: { ...selectedPart.position, y: Number(e.target.value) || 0 },
+                        })
+                      }
+                      className="w-full px-2 py-1 rounded bg-[#070D19] border border-slate-700 text-white font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {calibrateOpen && (
+              <div className="p-3.5 rounded-xl bg-cyan-950/50 border border-cyan-500/50 flex flex-wrap items-center gap-2.5 text-xs">
+                <span className="font-bold text-cyan-200">
+                  2-Point Scale Calibration ({calibratingPoints.length}/2 points marked on 3D house):
+                </span>
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.5"
+                  value={calibDistanceInput}
+                  onChange={(e) => setCalibDistanceInput(e.target.value)}
+                  className="w-20 px-2 py-1 rounded bg-[#070D19] border border-cyan-400 text-white font-mono"
+                />
+                <select
+                  value={calibration.unit}
+                  onChange={(e) => setCalibration((c) => ({ ...c, unit: e.target.value as MeasurementUnit }))}
+                  className="px-2 py-1 rounded bg-[#070D19] border border-cyan-400 text-white font-mono"
+                >
+                  <option value="ft">ft</option>
+                  <option value="m">m</option>
+                  <option value="cm">cm</option>
+                  <option value="in">in</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={calibratingPoints.length !== 2}
+                  onClick={handleApplyScaleCalibration}
+                  className="px-3 py-1 rounded-lg bg-cyan-400 disabled:opacity-40 text-[#070D19] font-extrabold cursor-pointer"
+                >
+                  Apply Calibration ✓
+                </button>
+              </div>
+            )}
+
+            {/* SELECTABLE SECTIONS QUICK CHIPS */}
+            <div className="bg-[#0B1324] border border-slate-700/80 rounded-xl p-3 space-y-2">
+              <div className="text-[10px] font-mono uppercase text-slate-400 font-bold flex items-center justify-between">
+                <span>Detected Editable Sections ({model.editableParts.length}) — Click Any to Outline in Blue</span>
+                <span>{confirmedSelections.length} customized</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {model.editableParts.map((part) => {
+                  const isSel = selectedPartId === part.id;
+                  const placed = placements[part.id];
+                  return (
+                    <button
+                      key={part.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedPartId(part.id);
+                        setPreviewSelection(null);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition flex items-center gap-1.5 cursor-pointer ${
+                        isSel
+                          ? 'bg-blue-600 border-blue-400 text-white shadow-lg shadow-blue-500/30'
+                          : placed
+                          ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-200'
+                          : 'bg-[#121D33] border-slate-700 text-slate-300 hover:border-blue-400'
+                      }`}
+                    >
+                      <span>{part.label}</span>
+                      {part.needsReview && <span className="px-1 rounded bg-amber-500 text-black text-[9px]">Review</span>}
+                      {!part.observed && <span className="text-[9px] text-amber-300">(Est.)</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* RIGHT 4 COLS: DESKTOP SIDEBAR / MOBILE BOTTOM PANEL FOR SELECTED SECTION & QUOTE */}
+          <div className="xl:col-span-4 space-y-4">
+            <div className="bg-[#0B1324] border border-slate-700/80 rounded-2xl p-4 space-y-4 shadow-xl">
+              {selectedPart ? (
+                <>
+                  <div className="border-b border-slate-800 pb-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="px-2 py-0.5 rounded bg-blue-600/25 border border-blue-500/60 text-blue-300 text-[10px] font-mono font-bold uppercase">
+                        Selected (Blue Outline)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRemoveFromSelectedPart}
+                        className="text-[11px] text-red-300 hover:text-red-200 flex items-center gap-1 font-bold cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                    <h3 className="text-sm font-extrabold text-white">{selectedPart.label}</h3>
+                    <div className="text-[11px] font-mono text-slate-400">
+                      Span: {formatSpan(selectedPart.widthFt * calibration.scaleFactor, calibration.unit, calibration.calibrated)} ×{' '}
+                      {formatSpan(selectedPart.heightFt * calibration.scaleFactor, calibration.unit, calibration.calibrated)} •{' '}
+                      {selectedPart.observed ? 'Observed' : 'Estimated view'}
+                    </div>
+                  </div>
+
+                  {/* Preview Apply / Cancel Bar */}
+                  {previewSelection && (
+                    <div className="p-3 rounded-xl bg-blue-600/15 border border-blue-500/60 space-y-2">
+                      <div className="text-xs font-bold text-blue-200">
+                        Previewing: {previewSelection.productCode} — {previewSelection.productName}
+                      </div>
+                      {previewSelection.assetMode === '2d_image_preview' && (
+                        <div className="text-[10px] text-amber-300 font-mono">Image-only preview (2D overlay on 3D frame)</div>
+                      )}
+                      {previewSelection.fitWarning && (
+                        <div className="p-2 rounded bg-amber-500/20 border border-amber-500/50 text-[11px] text-amber-200 flex items-start gap-1.5">
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                          <span>{previewSelection.fitWarning}</span>
+                        </div>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={handleApplyProduct}
+                          className="flex-1 py-2 rounded-lg bg-[#F5C542] text-[#070D19] text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Apply Design</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCancelPreview}
+                          className="px-3 py-2 rounded-lg bg-slate-800 text-slate-200 text-xs font-bold cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Compatible Products Grid */}
+                  <div className="space-y-2">
+                    <div className="text-[11px] font-bold uppercase text-slate-300">
+                      Compatible {HOUSE_PART_CATEGORY_META[selectedPart.category].label}s ({compatibleProducts.length})
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 max-h-[340px] overflow-y-auto pr-1">
+                      {compatibleProducts.map((prod) => {
+                        const isPreviewing = previewSelection?.productId === prod.id;
+                        const isApplied = placements[selectedPart.id]?.productId === prod.id && !previewSelection;
+                        return (
+                          <button
+                            key={prod.id}
+                            type="button"
+                            onClick={() => handlePreviewProduct(prod)}
+                            className={`p-2 rounded-xl border text-left transition cursor-pointer flex flex-col gap-1.5 ${
+                              isPreviewing
+                                ? 'bg-blue-600/20 border-blue-400 ring-1 ring-blue-400'
+                                : isApplied
+                                ? 'bg-emerald-500/15 border-emerald-400'
+                                : 'bg-[#070D19] border-slate-800 hover:border-[#F5C542]/60'
+                            }`}
+                          >
+                            <img
+                              src={prod.frontImage || prod.images?.[0] || ''}
+                              alt={prod.name}
+                              className="w-full h-20 rounded-lg object-cover bg-black border border-slate-800"
+                            />
+                            <div className="min-w-0">
+                              <div className="text-[10px] font-mono font-bold text-[#F5C542]">{prod.productCode}</div>
+                              <div className="text-[11px] font-bold text-white line-clamp-1">{prod.name}</div>
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                Rs. {(prod.pricePerSqFt || 2500).toLocaleString()}/sq.ft
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="p-4 rounded-xl bg-[#070D19] border border-dashed border-slate-700 text-center space-y-2">
+                  <Sparkles className="w-6 h-6 text-blue-400 mx-auto" />
+                  <div className="text-xs font-bold text-white">Click Any Section on Your 3D House</div>
+                  <p className="text-[11px] text-slate-400">
+                    Tap the main gate, window grille, boundary insert, balcony railing, or side stairs to outline it in blue and preview compatible Mughal Steel designs in place.
+                  </p>
+                </div>
+              )}
+
+              {/* SUMMARY + FABRICATION CONFIRMATION + CART / WHATSAPP */}
+              <div className="pt-3 border-t border-slate-800 space-y-3">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-300 font-bold">Applied Products ({confirmedSelections.length})</span>
+                  <span className="font-mono font-extrabold text-[#F5C542]">
+                    {formatPrice(totalEstimatedPKR, true)}
+                  </span>
+                </div>
+
+                {confirmedSelections.length > 0 && (
+                  <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                    {confirmedSelections.map((sel) => {
+                      const part = model.editableParts.find((p) => p.id === sel.partId);
+                      return (
+                        <div
+                          key={sel.partId}
+                          onClick={() => setSelectedPartId(sel.partId)}
+                          className="p-2 rounded-lg bg-[#070D19] border border-slate-800 hover:border-blue-500 flex items-center justify-between gap-2 text-[11px] cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-white truncate">{part?.label}</div>
+                            <div className="text-[10px] text-[#F5C542] font-mono truncate">
+                              {sel.productCode} — {sel.productName}
+                            </div>
+                          </div>
+                          <Eye className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <label className="flex items-start gap-2 text-[11px] text-slate-300 cursor-pointer bg-[#070D19] p-2.5 rounded-lg border border-slate-800">
+                  <input
+                    type="checkbox"
+                    checked={calibration.confirmedForFabrication}
+                    onChange={(e) =>
+                      setCalibration((c) => ({ ...c, confirmedForFabrication: e.target.checked }))
+                    }
+                    className="mt-0.5 accent-[#F5C542]"
+                  />
+                  <span>
+                    I confirm these dimensions (or request Mughal Steel on-site laser verification) before fabrication.
+                  </span>
+                </label>
+
+                <div className="grid grid-cols-1 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSendToCartOrQuote('cart')}
+                    className="w-full py-2.5 rounded-xl bg-[#F5C542] hover:brightness-110 text-[#070C15] text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow"
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    <span>Add Customized House to Cart</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSendToCartOrQuote('whatsapp')}
+                    className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Send House Design on WhatsApp</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams, Link } from '@/lib/router';
 import { useData } from '../context/DataContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -11,7 +12,27 @@ import {
   FlipHorizontal, FlipVertical, Lock, Unlock, Image as ImageIcon, Compass, Sliders, Box
 } from 'lucide-react';
 import { handleImageError, FALLBACK_IMAGE_URL } from '../utils/imageFallback';
-import { Studio3DWorkspace } from '../components/studio3d/Studio3DWorkspace';
+
+// Load Three.js configurator bundles strictly on demand on the configurator route
+const HouseConfigurator3D = dynamic(
+  () => import('../components/configurator/HouseConfigurator3D').then((m) => ({ default: m.HouseConfigurator3D })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="p-10 rounded-2xl bg-[#0B1324] border border-slate-700 text-center text-xs text-slate-300">
+        Loading 3D House Configurator Engine...
+      </div>
+    ),
+  }
+);
+const ARRulerStudio = dynamic(
+  () => import('../components/studio3d/ARRulerStudio').then((m) => ({ default: m.ARRulerStudio })),
+  { ssr: false }
+);
+const BackgroundRemoverModal = dynamic(
+  () => import('../components/configurator/BackgroundRemoverModal').then((m) => ({ default: m.BackgroundRemoverModal })),
+  { ssr: false }
+);
 
 export const VirtualTryOnPage: React.FC = () => {
   const [searchParams] = useSearchParams();
@@ -49,7 +70,11 @@ export const VirtualTryOnPage: React.FC = () => {
     }
   ];
 
-  const [studioMode, setStudioMode] = useState<'3d' | '2d'>(searchParams.get('mode') === '2d' ? '2d' : '3d');
+  const [studioMode, setStudioMode] = useState<'3d' | '2d' | 'aruler'>(
+    searchParams.get('mode') === '2d' ? '2d' : searchParams.get('mode') === 'aruler' ? 'aruler' : '3d'
+  );
+  const [bgRemoverOpen, setBgRemoverOpen] = useState(false);
+  const [customTransparentOverlay, setCustomTransparentOverlay] = useState<string | null>(null);
 
   // Background House Image state
   const [houseImage, setHouseImage] = useState<string>(sampleElevations[0].url);
@@ -157,6 +182,7 @@ export const VirtualTryOnPage: React.FC = () => {
   ];
 
   const activeOverlayImage = (() => {
+    if (customTransparentOverlay) return customTransparentOverlay;
     if (selectedSide === 'back' && currentBack) return currentBack;
     if (selectedSide === 'left' && currentLeft) return currentLeft;
     if (selectedSide === 'right' && currentRight) return currentRight;
@@ -589,27 +615,40 @@ export const VirtualTryOnPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setStudioMode('3d')}
-                className={`px-4 py-2.5 rounded-xl font-heading text-xs uppercase font-bold tracking-wider flex items-center gap-2 transition-all ${
+                className={`px-4 py-2.5 rounded-xl font-heading text-xs uppercase font-bold tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
                   studioMode === '3d'
                     ? 'bg-[#F5C542] text-[#070C15] shadow-lg shadow-amber-500/25'
                     : 'bg-[#121D33] text-slate-300 border border-slate-700 hover:border-[#F5C542]/60'
                 }`}
               >
                 <Box className="w-4 h-4" />
-                <span>360° 3D Building Studio</span>
+                <span>Design Your House (3D)</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setStudioMode('2d')}
-                className={`px-4 py-2.5 rounded-xl font-heading text-xs uppercase font-bold tracking-wider flex items-center gap-2 transition-all ${
+                className={`px-4 py-2.5 rounded-xl font-heading text-xs uppercase font-bold tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
                   studioMode === '2d'
                     ? 'bg-[#F5C542] text-[#070C15] shadow-lg shadow-amber-500/25'
                     : 'bg-[#121D33] text-slate-300 border border-slate-700 hover:border-[#F5C542]/60'
                 }`}
               >
                 <ImageIcon className="w-4 h-4" />
-                <span>Classic 2D Photo Try-On</span>
+                <span>Try on Original Photo (2D Mode)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStudioMode('aruler')}
+                className={`px-4 py-2.5 rounded-xl font-heading text-xs uppercase font-bold tracking-wider flex items-center gap-2 transition-all cursor-pointer ${
+                  studioMode === 'aruler'
+                    ? 'bg-[#F5C542] text-[#070C15] shadow-lg shadow-amber-500/25'
+                    : 'bg-[#121D33] text-slate-300 border border-slate-700 hover:border-[#F5C542]/60'
+                }`}
+              >
+                <Compass className="w-4 h-4" />
+                <span>ARuler 3D Measure</span>
               </button>
 
               {studioMode === '2d' && (
@@ -618,10 +657,11 @@ export const VirtualTryOnPage: React.FC = () => {
                   <button type="button" onClick={() => fileInputRef.current?.click()} className="btn-gold text-xs py-2.5 px-4 uppercase font-bold tracking-wider shadow-lg flex items-center gap-2">
                     <Upload className="w-4 h-4" /><span>Upload Your House Photo</span>
                   </button>
-                  <button type="button" onClick={() => { setHouseImage(sampleElevations[0].url); setHouseImageName('Sample Villa'); }} className="px-3.5 py-2.5 bg-[#0F1B30] hover:bg-[#162642] text-stone-100 border border-brand-gold/50 rounded font-heading text-xs uppercase font-bold">Sample Villa</button>
-                  <button type="button" onClick={() => { setHouseImage(sampleElevations[2].url); setHouseImageName('Sample Boundary Wall'); }} className="px-3.5 py-2.5 bg-[#0F1B30] hover:bg-[#162642] text-stone-100 border border-brand-gold/50 rounded font-heading text-xs uppercase font-bold">Sample Boundary Wall</button>
+                  <button type="button" onClick={() => setBgRemoverOpen(true)} className="px-3.5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded font-heading text-xs uppercase font-bold cursor-pointer">
+                    Remove Product BG (PNG)
+                  </button>
                   <input ref={customDesignInputRef} type="file" accept="image/*" onChange={handleCustomDesignUpload} className="hidden" />
-                  <button type="button" onClick={() => customDesignInputRef.current?.click()} className="px-3.5 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-heading text-xs uppercase font-bold shadow-lg flex items-center gap-1.5 border border-emerald-400/50">
+                  <button type="button" onClick={() => customDesignInputRef.current?.click()} className="px-3.5 py-2.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded font-heading text-xs uppercase font-bold shadow-lg flex items-center gap-1.5 border border-emerald-400/50">
                     <ImageIcon className="w-4 h-4" /><span>Add Custom Gate / Door Pic</span>
                   </button>
                 </>
@@ -632,13 +672,39 @@ export const VirtualTryOnPage: React.FC = () => {
           {studioMode === '2d' && (
             <div className="px-4 py-2.5 rounded-lg bg-brand-gold/10 border border-brand-gold/40 text-xs text-brand-gold font-semibold flex items-center gap-2">
               <Move className="w-4 h-4 shrink-0" />
-              <span>Tip: Drag the steel design directly over your entrance gate pillar or balcony!</span>
+              <span>2D Mode (Try on Original Photo): Position, resize, rotate &amp; perspective-fit steel designs directly on your photo.</span>
             </div>
           )}
         </div>
 
+        {bgRemoverOpen && activeOverlayImage && (
+          <BackgroundRemoverModal
+            sourceImageUrl={activeOverlayImage}
+            onApplyTransparentPng={(png) => {
+              setCustomTransparentOverlay(png);
+              setBgRemoverOpen(false);
+            }}
+            onClose={() => setBgRemoverOpen(false)}
+          />
+        )}
+
         {studioMode === '3d' ? (
-          <Studio3DWorkspace initialProduct={selectedProduct} />
+          <HouseConfigurator3D
+            initialProduct={selectedProduct}
+            onSwitchTo2DFallback={(photoUrl) => {
+              if (photoUrl) {
+                setHouseImage(photoUrl);
+                setHouseImageName('Your Uploaded House Photo');
+              }
+              setStudioMode('2d');
+            }}
+          />
+        ) : studioMode === 'aruler' ? (
+          <ARRulerStudio
+            activeProductLabel={selectedProduct ? `${selectedProduct.productCode} — ${selectedProduct.name}` : 'Steel Fabrication'}
+            activeRatePerSqFt={selectedProduct?.pricePerSqFt || 2500}
+            onApplyMeasurement={() => setStudioMode('3d')}
+          />
         ) : (
         <>
 

@@ -378,6 +378,23 @@ export const Header: React.FC = () => {
                 PRODUCTS
               </button>
 
+              {/* 4b. DESIGN YOUR HOUSE (3D CONFIGURATOR) */}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveMegaType(null);
+                  navigate('/design-your-house');
+                }}
+                className={`text-[10px] xl:text-[11px] font-heading font-black tracking-wider uppercase transition-colors duration-200 cursor-pointer py-1 flex items-center gap-1 whitespace-nowrap ${
+                  location.pathname === '/design-your-house' || location.pathname === '/try-at-home'
+                    ? 'text-brand-gold font-bold'
+                    : 'text-brand-gold/90 hover:text-brand-gold'
+                }`}
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>DESIGN YOUR HOUSE</span>
+              </button>
+
               {/* 5. SERVICES */}
               <button 
                 type="button"

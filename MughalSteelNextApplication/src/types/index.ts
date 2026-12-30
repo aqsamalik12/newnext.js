@@ -68,6 +68,12 @@ export interface Product {
   gauge?: string;
   coating?: string;
   model3DType?: Fabrication3DModelType;
+  /** Optional configurator 3D / transparent asset metadata */
+  glbUrl?: string;
+  transparentPngUrl?: string;
+  mountingRule?: 'between_pillars' | 'inside_opening' | 'edge_path' | 'spiral_landing';
+  minSpanFt?: number;
+  maxSpanFt?: number;
   price?: number; // legacy alias
   salePrice?: number;
   featured?: boolean;
