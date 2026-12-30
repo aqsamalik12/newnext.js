@@ -1,17 +1,23 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
 import { Header } from './Header';
 import { Footer } from './Footer';
-import { CartDrawer } from './CartDrawer';
-import { MughalChatbot } from '../chat/MughalChatbot';
 import { useTheme } from '@/context/ThemeContext';
 import { useData } from '@/context/DataContext';
-import { scheduleIdlePrefetch } from '@/utils/prefetchRoutes';
-import { initEasySlideInObserver } from '@/utils/easySlideInObserver';
-import { initLuxuryMotionEngine } from '@/utils/luxuryMotionEngine';
-import { LuxuryMotionChrome } from '../common/LuxuryMotionChrome';
+
+const CartDrawer = dynamic(() => import('./CartDrawer').then((m) => ({ default: m.CartDrawer })), {
+  ssr: false,
+});
+const MughalChatbot = dynamic(() => import('../chat/MughalChatbot').then((m) => ({ default: m.MughalChatbot })), {
+  ssr: false,
+});
+const LuxuryMotionChrome = dynamic(
+  () => import('../common/LuxuryMotionChrome').then((m) => ({ default: m.LuxuryMotionChrome })),
+  { ssr: false }
+);
 
 const AUTH_PATHS = [
   '/login',
@@ -29,6 +35,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || '/';
   const { isDark } = useTheme();
   const { settings } = useData();
+  const [idleReady, setIdleReady] = useState(false);
 
   const isHomePage = pathname === '/';
   const isAdminPage =
@@ -39,14 +46,44 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
   const showNav = !isAdminPage && !isAuthPage;
   const showAnnouncement = showNav && settings?.showEmergencyBanner && settings?.emergencyBannerText;
 
+  // Mount non-critical floating widgets & scroll observers AFTER initial paint/hydration
+  // so FCP, LCP, and TBT remain blazing fast on both Mobile and Desktop.
   useEffect(() => {
     if (isAdminPage || isAuthPage) return;
-    scheduleIdlePrefetch();
-    const cleanupObserver = initEasySlideInObserver();
-    const cleanupMotion = initLuxuryMotionEngine();
+    let cancelled = false;
+    let cleanupObserver: (() => void) | undefined;
+    let cleanupMotion: (() => void) | undefined;
+
+    const startEnhancements = async () => {
+      if (cancelled) return;
+      setIdleReady(true);
+      try {
+        const [{ scheduleIdlePrefetch }, { initEasySlideInObserver }, { initLuxuryMotionEngine }] =
+          await Promise.all([
+            import('@/utils/prefetchRoutes'),
+            import('@/utils/easySlideInObserver'),
+            import('@/utils/luxuryMotionEngine'),
+          ]);
+        if (cancelled) return;
+        scheduleIdlePrefetch();
+        cleanupObserver = initEasySlideInObserver();
+        cleanupMotion = initLuxuryMotionEngine();
+      } catch {}
+    };
+
+    const timer = window.setTimeout(() => {
+      if ('requestIdleCallback' in window) {
+        (window as any).requestIdleCallback(() => void startEnhancements(), { timeout: 2000 });
+      } else {
+        void startEnhancements();
+      }
+    }, 1500);
+
     return () => {
-      cleanupObserver();
-      cleanupMotion();
+      cancelled = true;
+      window.clearTimeout(timer);
+      cleanupObserver?.();
+      cleanupMotion?.();
     };
   }, [pathname, isAdminPage, isAuthPage]);
 
@@ -66,17 +103,17 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {showNav && <LuxuryMotionChrome />}
+      {showNav && idleReady && <LuxuryMotionChrome />}
       {showNav && <Header />}
-      {showNav && <CartDrawer />}
+      {showNav && idleReady && <CartDrawer />}
 
       <main className={`flex-grow ${isHomePage ? 'page-is-home-main' : 'page-is-other-main'}`}>
-        <div key={pathname} className={isAdminPage ? '' : 'msf-page-transition'}>
+        <div key={pathname} className={isAdminPage || isHomePage ? '' : 'msf-page-transition'}>
           {children}
         </div>
       </main>
 
-      {showNav && settings?.showChatbot !== false && <MughalChatbot />}
+      {showNav && idleReady && settings?.showChatbot !== false && <MughalChatbot />}
       {showNav && <Footer />}
     </div>
   );

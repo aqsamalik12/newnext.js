@@ -34,14 +34,22 @@ interface CurrencyContextType {
 const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined);
 
 export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currency, setCurrencyState] = useState<CurrencyCode>(() => {
-    const saved = localStorage.getItem('mughal_currency');
-    return (saved && CURRENCIES[saved as CurrencyCode]) ? (saved as CurrencyCode) : 'PKR';
-  });
+  const [currency, setCurrencyState] = useState<CurrencyCode>('PKR');
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('mughal_currency');
+      if (saved && CURRENCIES[saved as CurrencyCode]) {
+        setCurrencyState(saved as CurrencyCode);
+      }
+    } catch {}
+  }, []);
 
   const setCurrency = (curr: CurrencyCode) => {
     setCurrencyState(curr);
-    localStorage.setItem('mughal_currency', curr);
+    try {
+      localStorage.setItem('mughal_currency', curr);
+    } catch {}
   };
 
   const currencyConfig = CURRENCIES[currency] || CURRENCIES.PKR;

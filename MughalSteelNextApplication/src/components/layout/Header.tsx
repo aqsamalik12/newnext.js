@@ -261,11 +261,14 @@ export const Header: React.FC = () => {
             >
               {/* Emblem Logo */}
               <div className="relative rounded-lg overflow-hidden shrink-0 border border-brand-gold/40 shadow-[0_0_15px_rgba(212,175,55,0.15)] group-hover:border-brand-gold transition duration-300">
-                <img 
-                  src={logoUrl} 
-                  alt={`${companyName} Logo`} 
+                <img
+                  src={logoUrl}
+                  alt={`${companyName} Logo`}
+                  width={44}
+                  height={44}
+                  decoding="async"
                   onError={handleImageError}
-                  className="h-9 sm:h-10 md:h-11 w-auto object-cover group-hover:scale-105 transition-transform duration-300"
+                  className="h-9 sm:h-10 md:h-11 w-9 sm:w-10 md:w-11 object-cover group-hover:scale-105 transition-transform duration-300"
                 />
               </div>
 

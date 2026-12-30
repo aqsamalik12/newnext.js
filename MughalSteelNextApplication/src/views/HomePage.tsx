@@ -105,6 +105,31 @@ export const HomePage: React.FC = () => {
   const [isSliderPaused, setIsSliderPaused] = useState(false);
   const [slideProgress, setSlideProgress] = useState(0);
   const [isHeroMuted, setIsHeroMuted] = useState(true);
+  const [heroVideoReady, setHeroVideoReady] = useState(false);
+
+  // Defer multi-MB MP4 video streaming until after initial paint/LCP (or first user interaction)
+  // so Mobile Slow-4G & Desktop render the crisp LCP hero frame in < 1s with zero video bloat.
+  useEffect(() => {
+    let activated = false;
+    const enableVideo = () => {
+      if (activated) return;
+      activated = true;
+      setHeroVideoReady(true);
+      window.removeEventListener('pointerdown', enableVideo);
+      window.removeEventListener('keydown', enableVideo);
+      window.removeEventListener('scroll', enableVideo);
+    };
+    window.addEventListener('pointerdown', enableVideo, { passive: true, once: true });
+    window.addEventListener('keydown', enableVideo, { passive: true, once: true });
+    window.addEventListener('scroll', enableVideo, { passive: true, once: true });
+    const timer = window.setTimeout(enableVideo, 6000);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', enableVideo);
+      window.removeEventListener('keydown', enableVideo);
+      window.removeEventListener('scroll', enableVideo);
+    };
+  }, []);
 
   // Products type selector
   const [selectedProjectType, setSelectedProjectType] = useState<string>('all');
@@ -218,6 +243,7 @@ export const HomePage: React.FC = () => {
       id: 'slide-intro-video',
       type: 'video',
       videoSrc: '/videos/video1.mp4',
+      poster: '/videos/hero_poster_1.jpg',
       badge: 'Mughal Steel Workshop • High Court Road Yard',
       title: 'Specializing in Heavy Fabrication & Custom Solutions',
       description: 'Delivering high-tensile architectural CNC laser gates, luxury balustrades, and certified structural steel engineering across Islamabad & Rawalpindi.',
@@ -606,17 +632,19 @@ export const HomePage: React.FC = () => {
           {heroSlides.map((slide, idx) => {
             const isActive = idx === currentSlide;
             const isPrev = idx === previousSlide;
+            if (!isActive && !isPrev) return null;
+            const posterUrl = slide.poster || '/videos/hero_poster_1.jpg';
 
             return (
               <div
                 key={slide.id}
+                role="group"
+                aria-roledescription="slide"
                 aria-hidden={!isActive}
                 aria-label={`Slide ${idx + 1} of ${heroSlides.length}: ${slide.title}`}
                 className={`absolute inset-0 w-full h-full transition-opacity duration-1000 ease-in-out motion-reduce:transition-none ${isActive
                     ? 'opacity-100 z-10'
-                    : isPrev
-                      ? 'opacity-0 z-0 pointer-events-none'
-                      : 'opacity-0 -z-10 pointer-events-none'
+                    : 'opacity-0 z-0 pointer-events-none'
                   }`}
               >
                 {slide.type === 'image' ? (
@@ -624,53 +652,48 @@ export const HomePage: React.FC = () => {
                     <img
                       src={slide.src}
                       alt={slide.title}
+                      width={1280}
+                      height={720}
+                      fetchPriority={idx === 0 ? 'high' : 'auto'}
+                      loading="eager"
+                      decoding={idx === 0 ? 'sync' : 'async'}
                       onError={handleImageError}
                       className="w-full h-full object-cover object-top sm:object-[center_25%] filter brightness-[0.92] contrast-[1.06]"
                     />
                   </div>
                 ) : (
                   <div className="relative w-full h-full overflow-hidden bg-black flex items-center justify-center pointer-events-none select-none">
-                    {/* Native Hardware-Accelerated Smooth MP4 Stream */}
-                    {slide.videoSrc ? (
-                      isActive ? (
-                        <video
-                          key={`hero-vid-${slide.id}`}
-                          src={slide.videoSrc}
-                          poster={slide.poster}
-                          autoPlay
-                          muted={isHeroMuted}
-                          playsInline
-                          preload="auto"
-                          className="w-full h-full object-cover object-center filter brightness-[0.92] contrast-[1.05]"
-                          onEnded={() => {
-                            nextSlide();
-                          }}
-                          onError={() => {
-                            setTimeout(nextSlide, 3000);
-                          }}
-                        />
-                      ) : (
-                        <div className="w-full h-full bg-black">
-                          {slide.poster && (
-                            <img
-                              src={slide.poster}
-                              alt=""
-                              className="w-full h-full object-cover object-center filter brightness-[0.92] contrast-[1.05]"
-                            />
-                          )}
-                        </div>
-                      )
-                    ) : (
-                      isActive && (
-                        <iframe
-                          src={`https://www.youtube-nocookie.com/embed/${slide.youtubeId}?autoplay=1&mute=1&loop=1&controls=0&disablekb=1&fs=0&iv_load_policy=3&modestbranding=1&rel=0&playsinline=1&enablejsapi=1&cc_load_policy=0&cc_lang_pref=none`}
-                          title={slide.title}
-                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                          tabIndex={-1}
-                          aria-hidden="true"
-                          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[135%] h-[135%] min-w-full min-h-full border-0 object-cover pointer-events-none z-0 select-none scale-105"
-                        />
-                      )
+                    {/* Instant SSR-discoverable LCP poster image (0ms video wait) */}
+                    <img
+                      src={posterUrl}
+                      alt={slide.title}
+                      width={1280}
+                      height={720}
+                      fetchPriority={idx === 0 ? 'high' : 'auto'}
+                      loading="eager"
+                      decoding={idx === 0 ? 'sync' : 'async'}
+                      className="w-full h-full object-cover object-center filter brightness-[0.92] contrast-[1.05]"
+                    />
+                    {/* Progressive MP4 video stream mounted after initial paint / interaction */}
+                    {slide.videoSrc && isActive && heroVideoReady && (
+                      <video
+                        key={`hero-vid-${slide.id}`}
+                        src={slide.videoSrc}
+                        poster={posterUrl}
+                        autoPlay
+                        muted={isHeroMuted}
+                        playsInline
+                        preload="metadata"
+                        className="absolute inset-0 w-full h-full object-cover object-center filter brightness-[0.92] contrast-[1.05]"
+                        onEnded={() => {
+                          nextSlide();
+                        }}
+                        onError={() => {
+                          setTimeout(nextSlide, 3000);
+                        }}
+                      >
+                        <track kind="captions" src="/videos/captions.vtt" srcLang="en" label="English" />
+                      </video>
                     )}
                   </div>
                 )}
@@ -764,12 +787,13 @@ export const HomePage: React.FC = () => {
                 <div className="pt-0.5">
                   <a
                     href={heroPhoneHref}
+                    aria-label={`Call Mughal Steel Workshop directly at ${heroPhoneDisplay}`}
                     className="inline-flex items-center gap-1.5 text-white hover:text-brand-gold font-heading font-bold text-xs tracking-wider py-0.5 transition-colors drop-shadow group"
                   >
                     <div className="w-5 h-5 rounded-full bg-brand-gold/20 flex items-center justify-center group-hover:bg-brand-gold/30 transition-colors">
                       <Phone className="w-3 h-3 text-brand-gold" />
                     </div>
-                    <span className="font-mono font-bold text-stone-100 text-xs">{heroPhoneDisplay}</span>
+                    <span className="font-mono font-bold text-stone-100 text-xs">Call: {heroPhoneDisplay}</span>
                   </a>
                 </div>
 
@@ -1043,12 +1067,12 @@ export const HomePage: React.FC = () => {
                   <Sparkles className="w-3 h-3 text-brand-gold animate-pulse" />
                   <span>Project Categories</span>
                 </div>
-                <h3 className="text-2xl sm:text-3xl lg:text-4xl font-heading font-black text-stone-100 uppercase tracking-wider flex flex-wrap items-center gap-2">
+                <h2 className="text-2xl sm:text-3xl lg:text-4xl font-heading font-black text-stone-100 uppercase tracking-wider flex flex-wrap items-center gap-2">
                   <span>WHAT IS</span>
                   <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-gold via-amber-300 to-brand-gold drop-shadow">
                     YOUR PROJECT?
                   </span>
-                </h3>
+                </h2>
                 <p className="text-xs sm:text-sm text-slate-300 font-sans max-w-2xl">
                   Select your project category below to explore tailored architectural steelwork across Pakistan.
                 </p>
@@ -1092,7 +1116,10 @@ export const HomePage: React.FC = () => {
                         <img
                           src={item.image || FALLBACK_IMAGE_URL}
                           alt={item.category}
+                          width={400}
+                          height={250}
                           loading="lazy"
+                          decoding="async"
                           onError={handleImageError}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         />
@@ -1107,9 +1134,9 @@ export const HomePage: React.FC = () => {
                       <div className="p-3 space-y-1 flex-1 flex flex-col justify-between">
                         <div>
                           <div className="flex items-center justify-between gap-1">
-                            <h4 className="font-heading font-black text-xs sm:text-[13px] uppercase tracking-wide text-stone-100 group-hover:text-brand-gold truncate">
+                            <h3 className="font-heading font-black text-xs sm:text-[13px] uppercase tracking-wide text-stone-100 group-hover:text-brand-gold truncate">
                               {item.category}
-                            </h4>
+                            </h3>
                             <ArrowRight className="w-3.5 h-3.5 text-brand-gold shrink-0 transition-transform group-hover:translate-x-0.5" />
                           </div>
                           <p className="text-[10px] text-slate-400 line-clamp-2 font-sans mt-0.5">
@@ -1275,6 +1302,8 @@ export const HomePage: React.FC = () => {
                       <img
                         src={serv.image || FALLBACK_IMAGE_URL}
                         alt={serv.title}
+                        width={480}
+                        height={360}
                         loading="lazy"
                         decoding="async"
                         onError={handleImageError}
@@ -1440,6 +1469,8 @@ export const HomePage: React.FC = () => {
                             <img
                               src={item.image || FALLBACK_IMAGE_URL}
                               alt={item.title}
+                              width={480}
+                              height={300}
                               loading="lazy"
                               decoding="async"
                               onError={handleImageError}
@@ -1626,6 +1657,10 @@ export const HomePage: React.FC = () => {
                       <img
                         src={currentRev.image || FALLBACK_IMAGE_URL}
                         alt={currentRev.project}
+                        width={600}
+                        height={412}
+                        loading="lazy"
+                        decoding="async"
                         onError={handleImageError}
                         className="w-full h-full object-cover animate-fade-in filter contrast-105"
                       />
@@ -1660,9 +1695,9 @@ export const HomePage: React.FC = () => {
 
                       <div className="pt-4 border-t border-brand-light/50 flex items-center justify-between">
                         <div>
-                          <h4 className="font-heading font-black text-sm text-stone-100 uppercase">
+                          <h3 className="font-heading font-black text-sm text-stone-100 uppercase">
                             {currentRev.name}
-                          </h4>
+                          </h3>
                           <span className="text-xs text-brand-gold font-mono block">
                             {currentRev.location}
                           </span>
@@ -1705,13 +1740,13 @@ export const HomePage: React.FC = () => {
                         onClick={() => setActiveReviewIndex(idx)}
                         className={`text-left p-3 rounded-lg border transition-all duration-300 cursor-pointer ${isActive
                             ? 'bg-brand-medium border-brand-gold shadow-glow-gold'
-                            : 'bg-brand-navy/60 border-brand-light/50 hover:border-brand-gold/50 opacity-70 hover:opacity-100'
+                            : 'bg-brand-navy border-brand-light/60 hover:border-brand-gold/60'
                           }`}
                       >
-                        <p className={`text-xs font-heading font-bold truncate ${isActive ? 'text-brand-gold' : 'text-stone-200'}`}>
+                        <p className={`text-xs font-heading font-bold truncate ${isActive ? 'text-brand-gold' : 'text-stone-100'}`}>
                           {rev.name}
                         </p>
-                        <p className="text-[10px] text-slate-400 truncate">
+                        <p className="text-[10px] text-slate-200 truncate">
                           {rev.project}
                         </p>
                       </button>
@@ -1843,6 +1878,8 @@ export const HomePage: React.FC = () => {
                 <img
                   src="/mughal-steel-workshop-master.jpg"
                   alt="Mughal Steel Dedicated Fabrication Yard - High Court Road Rawalpindi"
+                  width={640}
+                  height={400}
                   loading="lazy"
                   decoding="async"
                   onError={handleImageError}
@@ -1949,16 +1986,20 @@ export const HomePage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
-                    <label className="block text-slate-400 mb-1 font-bold">Your Name *</label>
+                    <label htmlFor="quick-quote-name" className="block text-slate-300 mb-1 font-bold">Your Name *</label>
                     <input
+                      id="quick-quote-name"
+                      name="name"
                       type="text" required placeholder="e.g. Ali Khan"
                       value={quoteName} onChange={(e) => setQuoteName(e.target.value)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none"
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1 font-bold">Phone Number *</label>
+                    <label htmlFor="quick-quote-phone" className="block text-slate-300 mb-1 font-bold">Phone Number *</label>
                     <input
+                      id="quick-quote-phone"
+                      name="phone"
                       type="tel" required placeholder="e.g. 0300 1234567"
                       value={quotePhone} onChange={(e) => setQuotePhone(e.target.value)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none"
@@ -1968,8 +2009,11 @@ export const HomePage: React.FC = () => {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                   <div>
-                    <label className="block text-slate-400 mb-1 font-bold">Project Category</label>
+                    <label htmlFor="quick-quote-category" className="block text-slate-300 mb-1 font-bold">Project Category</label>
                     <select
+                      id="quick-quote-category"
+                      name="projectCategory"
+                      aria-label="Project Category"
                       value={quoteCategory} onChange={(e) => setQuoteCategory(e.target.value)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none"
                     >
@@ -1979,8 +2023,11 @@ export const HomePage: React.FC = () => {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1 font-bold">Fabrication Item</label>
+                    <label htmlFor="quick-quote-item" className="block text-slate-300 mb-1 font-bold">Fabrication Item</label>
                     <select
+                      id="quick-quote-item"
+                      name="fabricationItem"
+                      aria-label="Fabrication Item"
                       value={quoteItem} onChange={(e) => setQuoteItem(e.target.value)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none"
                     >
@@ -1995,16 +2042,22 @@ export const HomePage: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 text-xs">
                   <div>
-                    <label className="block text-slate-400 mb-1 font-bold">Width (Feet)</label>
+                    <label htmlFor="quick-quote-width" className="block text-slate-300 mb-1 font-bold">Width (Feet)</label>
                     <input
+                      id="quick-quote-width"
+                      name="widthFeet"
+                      aria-label="Width in Feet"
                       type="number" step="0.5" min="2" max="50"
                       value={quoteWidth} onChange={(e) => setQuoteWidth(parseFloat(e.target.value) || 0)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-400 mb-1 font-bold">Height (Feet)</label>
+                    <label htmlFor="quick-quote-height" className="block text-slate-300 mb-1 font-bold">Height (Feet)</label>
                     <input
+                      id="quick-quote-height"
+                      name="heightFeet"
+                      aria-label="Height in Feet"
                       type="number" step="0.5" min="2" max="30"
                       value={quoteHeight} onChange={(e) => setQuoteHeight(parseFloat(e.target.value) || 0)}
                       className="w-full bg-brand-dark border border-brand-light px-3 py-2.5 text-stone-100 rounded focus:border-brand-gold outline-none font-mono"

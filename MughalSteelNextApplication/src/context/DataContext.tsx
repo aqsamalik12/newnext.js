@@ -1150,7 +1150,20 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       syncRetryRef.current = 0;
       setIsOnline(true);
 
+      const isAdminOrAccountRoute =
+        typeof window !== 'undefined' &&
+        (window.location.pathname.startsWith('/admin') || window.location.pathname.startsWith('/account'));
+      const ADMIN_ONLY_KEYS = new Set([
+        'orders',
+        'quotes',
+        'contact_messages',
+        'studio_3d_designs',
+        'saved_designs',
+        'activity_logs',
+      ]);
+
       const keysToFetch = Object.keys(meta).filter((key) => {
+        if (!isAdminOrAccountRoute && ADMIN_ONLY_KEYS.has(key)) return false;
         if (isKeyPushInFlight(key) || hasPendingRetry(key)) return false;
         if (forceAll) return true;
         return (meta[key] || 0) > (lastSyncedAtRef.current[key] || 0);
@@ -1242,10 +1255,36 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // QuotaExceededError never corrupts Supabase Auth or settings across roles.
     pruneOversizedLocalStorage();
 
-    // 1. Start local cache hydration AND Supabase cloud sync IMMEDIATELY in parallel.
-    // `cloudHydratedKeysRef` guarantees cloud data always wins over IndexedDB cache.
-    void loadFromIndexedDB();
-    void syncWithSupabase(true);
+    // 1. Start local cache hydration + Supabase cloud sync.
+    // On Admin/Account routes, hydrate immediately. On public storefront routes,
+    // defer the multi-MB Supabase snapshot pull until the browser is idle after initial paint
+    // so Hero LCP, FCP, and Slow-4G Mobile bandwidth stay 100% unblocked.
+    const isAdminOrAccount =
+      typeof window !== 'undefined' &&
+      (window.location.pathname.startsWith('/admin') || window.location.pathname.startsWith('/account'));
+
+    let startupSyncTimer: ReturnType<typeof setTimeout> | null = null;
+    let triggered = false;
+    const triggerInitialCloudHydration = () => {
+      if (!active || triggered) return;
+      triggered = true;
+      void loadFromIndexedDB();
+      void syncWithSupabase(true);
+    };
+
+    const onFirstInteraction = () => {
+      triggerInitialCloudHydration();
+      window.removeEventListener('scroll', onFirstInteraction);
+      window.removeEventListener('pointerdown', onFirstInteraction);
+    };
+
+    if (isAdminOrAccount) {
+      triggerInitialCloudHydration();
+    } else {
+      window.addEventListener('scroll', onFirstInteraction, { passive: true, once: true });
+      window.addEventListener('pointerdown', onFirstInteraction, { passive: true, once: true });
+      startupSyncTimer = setTimeout(triggerInitialCloudHydration, 6500);
+    }
 
     // 1b. Re-verify cloud state whenever a user logs in (Customer or Admin) or logs out
     // so Public, Customer, and Admin views ALWAYS show identical live data.
@@ -1353,6 +1392,9 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       active = false;
+      if (startupSyncTimer) clearTimeout(startupSyncTimer);
+      window.removeEventListener('scroll', onFirstInteraction);
+      window.removeEventListener('pointerdown', onFirstInteraction);
       clearInterval(pollTimer);
       unsubscribeRealtime();
       authSub?.data?.subscription?.unsubscribe();

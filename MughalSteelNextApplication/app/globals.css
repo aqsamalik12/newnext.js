@@ -20,11 +20,6 @@
     --brand-gold-dark: 166 138 98;
     --brand-gold-light: 226 213 195;
     --brand-gold-metallic: 212 175 55;
-
-    /* Runtime-customizable typography. */
-    --font-heading: "Plus Jakarta Sans";
-    --font-serif: "Playfair Display";
-    --font-body: "Inter";
   }
 
   html {

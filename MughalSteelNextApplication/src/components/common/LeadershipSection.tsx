@@ -63,13 +63,15 @@ export const LeadershipSection: React.FC<LeadershipSectionProps> = ({
                   }`} />
 
                   {/* Team Member Portrait Photo */}
-                  <img 
-                    src={member.image || FALLBACK_IMAGE_URL} 
+                  <img
+                    src={member.image || FALLBACK_IMAGE_URL}
                     alt={member.name}
+                    width={400}
+                    height={500}
                     loading="lazy"
                     decoding="async"
                     onError={handleImageError}
-                    className="relative z-10 w-full h-full object-cover object-top rounded-t-xl group-hover:scale-105 transition-transform duration-700 drop-shadow-2xl" 
+                    className="relative z-10 w-full h-full object-cover object-top rounded-t-xl group-hover:scale-105 transition-transform duration-700 drop-shadow-2xl"
                   />
 
                   {/* Subtle Gradient Fog at bottom */}

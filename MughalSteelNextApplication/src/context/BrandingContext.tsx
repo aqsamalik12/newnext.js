@@ -78,30 +78,37 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
 
     const heading = settings?.headingFont || 'Plus Jakarta Sans';
     const body = settings?.bodyFont || 'Inter';
-    root.style.setProperty('--font-heading', `"${heading}"`);
-    root.style.setProperty('--font-body', `"${body}"`);
-    root.style.setProperty(
-      '--font-serif',
-      `"${/playfair|cinzel|lora|serif|dm serif/i.test(heading) ? heading : 'Playfair Display'}"`
-    );
+    const isDefaultFonts =
+      heading.toLowerCase() === 'plus jakarta sans' && body.toLowerCase() === 'inter';
 
-    try {
-      const families = Array.from(new Set([heading, body]));
-      const href =
-        'https://fonts.googleapis.com/css2?' +
-        families.map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:${FONT_WEIGHTS}`).join('&') +
-        '&display=swap';
+    // Default fonts are self-hosted via next/font/google in RootLayout with zero network latency.
+    // Only override CSS variables and load external Google Fonts if admin explicitly customized them.
+    if (!isDefaultFonts) {
+      root.style.setProperty('--font-heading', `"${heading}"`);
+      root.style.setProperty('--font-body', `"${body}"`);
+      root.style.setProperty(
+        '--font-serif',
+        `"${/playfair|cinzel|lora|serif|dm serif/i.test(heading) ? heading : 'Playfair Display'}"`
+      );
 
-      let link = document.getElementById('mfg-dynamic-fonts') as HTMLLinkElement | null;
-      if (!link) {
-        link = document.createElement('link');
-        link.id = 'mfg-dynamic-fonts';
-        link.rel = 'stylesheet';
-        document.head.appendChild(link);
+      try {
+        const families = Array.from(new Set([heading, body]));
+        const href =
+          'https://fonts.googleapis.com/css2?' +
+          families.map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:${FONT_WEIGHTS}`).join('&') +
+          '&display=swap';
+
+        let link = document.getElementById('mfg-dynamic-fonts') as HTMLLinkElement | null;
+        if (!link) {
+          link = document.createElement('link');
+          link.id = 'mfg-dynamic-fonts';
+          link.rel = 'stylesheet';
+          document.head.appendChild(link);
+        }
+        if (link.href !== href) link.href = href;
+      } catch {
+        /* font loading is best-effort */
       }
-      if (link.href !== href) link.href = href;
-    } catch {
-      /* font loading is best-effort */
     }
 
     const favicon = settings?.faviconUrl;

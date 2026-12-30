@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense } from 'react';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { DataProvider } from '@/context/DataContext';
 import { BrandingProvider } from '@/context/BrandingContext';
@@ -21,27 +21,18 @@ export function AppSplash() {
         </div>
       </div>
       <h2 className="text-stone-200 font-serif text-lg tracking-widest uppercase">MUGHAL STEEL</h2>
-      <p className="text-stone-500 text-xs font-mono uppercase tracking-widest mt-1">
-        Initializing Secure Session...
+      <p className="text-stone-400 text-xs font-mono uppercase tracking-widest mt-1">
+        Loading Mughal Steel Fabrication...
       </p>
     </div>
   );
 }
 
 /**
- * The whole storefront is a localStorage/IndexedDB-first application, so it is
- * intentionally mounted on the client only. This keeps server rendering from
- * touching browser storage while still giving us Next.js routing and builds.
+ * SSR-safe provider stack: renders real storefront HTML immediately on SSR
+ * (zero splash-screen LCP delay) while hydrating browser storage cleanly in effects.
  */
 export function Providers({ children }: { children: React.ReactNode }) {
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
-
-  if (!mounted) return <AppSplash />;
-
   return (
     <ThemeProvider>
       <DataProvider>
@@ -50,7 +41,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             <AuthProvider>
               <CartProvider>
                 <WishlistProvider>
-                  <Suspense fallback={<AppSplash />}>{children}</Suspense>
+                  <Suspense fallback={null}>{children}</Suspense>
                 </WishlistProvider>
               </CartProvider>
             </AuthProvider>

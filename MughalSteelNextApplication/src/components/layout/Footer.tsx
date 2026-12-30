@@ -79,9 +79,13 @@ export const Footer: React.FC = () => {
           <div className="lg:col-span-4 space-y-5">
             {/* Brand Logo & Name */}
             <Link to="/" className="flex items-center gap-3 group">
-              <img 
-                src={footerLogoUrl} 
-                alt={companyName} 
+              <img
+                src={footerLogoUrl}
+                alt={companyName}
+                width={64}
+                height={64}
+                loading="lazy"
+                decoding="async"
                 onError={handleImageError}
                 className="h-14 sm:h-16 w-auto object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)] group-hover:scale-105 transition-transform duration-300"
               />
@@ -111,15 +115,15 @@ export const Footer: React.FC = () => {
               )}
 
               {settings?.phone && (
-                <a href={`tel:${settings.phone.replace(/[^0-9+]/g, '')}`} className="flex items-center gap-3 hover:text-brand-gold transition-colors">
+                <a href={`tel:${settings.phone.replace(/[^0-9+]/g, '')}`} aria-label={`Call Mughal Steel Fabrication at ${settings.phone}`} className="flex items-center gap-3 hover:text-brand-gold transition-colors">
                   <div className="w-7 h-7 rounded-full bg-brand-gold/15 border border-brand-gold/40 flex items-center justify-center shrink-0">
                     <Phone className="w-3.5 h-3.5 text-brand-gold" />
                   </div>
-                  <span className="font-mono text-xs font-bold">{settings.phone}</span>
+                  <span className="font-mono text-xs font-bold">{settings.phone} (Call)</span>
                 </a>
               )}
 
-              <a href={whatsappDirect} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 hover:text-brand-gold transition-colors">
+              <a href={whatsappDirect} target="_blank" rel="noopener noreferrer" aria-label={`Chat on WhatsApp with Mughal Steel Fabrication at ${settings?.whatsappNumber || '0323-2082089'}`} className="flex items-center gap-3 hover:text-brand-gold transition-colors">
                 <div className="w-7 h-7 rounded-full bg-emerald-500/20 border border-emerald-500/50 flex items-center justify-center shrink-0">
                   <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
                 </div>
@@ -233,15 +237,15 @@ export const Footer: React.FC = () => {
 
       {/* Bottom Copyright Strip */}
       <div className="w-full border-t border-brand-light/30 bg-[#030508] py-5">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-300">
           <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 text-center sm:text-left">
-            <p>{settings?.copyrightText || `© ${new Date().getFullYear()} ${companyName}. All rights reserved.`}</p>
+            <p className="text-slate-300">{settings?.copyrightText || `© ${new Date().getFullYear()} ${companyName}. All rights reserved.`}</p>
           </div>
-          <div className="flex items-center gap-6 text-[11px]">
-            <Link to="/warranty" className="hover:text-brand-gold transition-colors">Warranty</Link>
-            <Link to="/terms" className="hover:text-brand-gold transition-colors">Terms & Conditions</Link>
-            <Link to="/contact" className="hover:text-brand-gold transition-colors">Contact</Link>
-            <Link to="/admin/login" className="text-stone-400 hover:text-brand-gold font-mono transition-colors flex items-center gap-1">
+          <div className="flex items-center gap-6 text-[11px] text-slate-300">
+            <Link to="/warranty" className="text-slate-300 hover:text-brand-gold transition-colors">Warranty</Link>
+            <Link to="/terms" className="text-slate-300 hover:text-brand-gold transition-colors">Terms &amp; Conditions</Link>
+            <Link to="/contact" className="text-slate-300 hover:text-brand-gold transition-colors">Contact</Link>
+            <Link to="/admin/login" className="text-stone-300 hover:text-brand-gold font-mono transition-colors flex items-center gap-1">
               <span>Admin Portal</span>
             </Link>
           </div>

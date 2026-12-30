@@ -101,14 +101,16 @@ const CartContext = createContext<CartContextType | undefined>(undefined);
 
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { getWhatsAppUrl } = useData();
-  
-  const [cart, setCart] = useState<CartItem[]>(() => {
+
+  const [cart, setCart] = useState<CartItem[]>([]);
+
+  useEffect(() => {
     try {
       const saved = localStorage.getItem('msf_cart');
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
-          return parsed.map(item => {
+          setCart(parsed.map(item => {
             const width = Number(item.width) || 1;
             const height = Number(item.height) || 1;
             const area = Number(item.area) || parseFloat((width * height).toFixed(2));
@@ -124,12 +126,11 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
               quantity,
               totalPrice
             };
-          });
+          }));
         }
       }
     } catch (_) {}
-    return [];
-  });
+  }, []);
 
   const [cartOpen, setCartOpen] = useState(false);
   const [couponCode, setCouponCode] = useState('');
