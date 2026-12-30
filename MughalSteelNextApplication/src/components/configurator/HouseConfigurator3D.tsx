@@ -392,14 +392,20 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
   };
 
   const handleExtraSideUpload = async (file: File, side: 'left' | 'right' | 'rear' | 'angled') => {
-    if (!uploadedPhotoUrl || !uploadedPixelGrid) return;
+    if (!uploadedPhotoUrl) return;
     try {
+      let activeGrid = uploadedPixelGrid;
+      if (!activeGrid) {
+        const preparedFront = await prepareHousePhotoForServer(uploadedPhotoUrl, 1280);
+        activeGrid = preparedFront.pixelGrid;
+        setUploadedPixelGrid(activeGrid);
+      }
       const { normalizedDataUrl } = await prepareHousePhotoForServer(file, 1024);
       const nextExtras = { ...extraPhotos, [side]: normalizedDataUrl };
       setExtraPhotos(nextExtras);
       await runServerReconstruction({
         photoDataUrl: uploadedPhotoUrl,
-        pixelGrid: uploadedPixelGrid,
+        pixelGrid: activeGrid,
         extraSidesList: Object.keys(nextExtras) as Array<'left' | 'right' | 'rear' | 'angled'>,
         preserveExisting: true,
       });
