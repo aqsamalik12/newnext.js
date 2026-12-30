@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import { Link, useNavigate, useLocation } from '@/lib/router';
 import { useWishlist } from '../../context/WishlistContext';
 import { useCart } from '../../context/CartContext';
@@ -261,15 +262,27 @@ export const Header: React.FC = () => {
             >
               {/* Emblem Logo */}
               <div className="relative rounded-lg overflow-hidden shrink-0 border border-brand-gold/40 shadow-[0_0_15px_rgba(212,175,55,0.15)] group-hover:border-brand-gold transition duration-300">
-                <img
-                  src={logoUrl}
-                  alt={`${companyName} Logo`}
-                  width={44}
-                  height={44}
-                  decoding="async"
-                  onError={handleImageError}
-                  className="h-9 sm:h-10 md:h-11 w-9 sm:w-10 md:w-11 object-cover group-hover:scale-105 transition-transform duration-300"
-                />
+                {logoUrl.startsWith('/') ? (
+                  <Image
+                    src={logoUrl}
+                    alt={`${companyName} Logo`}
+                    width={44}
+                    height={44}
+                    sizes="44px"
+                    quality={75}
+                    className="h-9 sm:h-10 md:h-11 w-9 sm:w-10 md:w-11 object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                ) : (
+                  <img
+                    src={logoUrl}
+                    alt={`${companyName} Logo`}
+                    width={44}
+                    height={44}
+                    decoding="async"
+                    onError={handleImageError}
+                    className="h-9 sm:h-10 md:h-11 w-9 sm:w-10 md:w-11 object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                )}
               </div>
 
               {/* Professional Brand Title & Subtitle */}

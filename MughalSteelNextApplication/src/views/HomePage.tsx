@@ -1,5 +1,6 @@
 'use client';
 import React, { useState, useEffect, useRef } from 'react';
+import Image from 'next/image';
 import { Link, useLocation } from '@/lib/router';
 import { useData } from '../context/DataContext';
 import { useCurrency } from '../context/CurrencyContext';
@@ -663,17 +664,30 @@ export const HomePage: React.FC = () => {
                   </div>
                 ) : (
                   <div className="relative w-full h-full overflow-hidden bg-black flex items-center justify-center pointer-events-none select-none">
-                    {/* Instant SSR-discoverable LCP poster image (0ms video wait) */}
-                    <img
-                      src={posterUrl}
-                      alt={slide.title}
-                      width={1280}
-                      height={720}
-                      fetchPriority={idx === 0 ? 'high' : 'auto'}
-                      loading="eager"
-                      decoding={idx === 0 ? 'sync' : 'async'}
-                      className="w-full h-full object-cover object-center filter brightness-[0.92] contrast-[1.05]"
-                    />
+                    {/* Instant SSR-discoverable AVIF/WebP LCP poster image (0ms video wait) */}
+                    {posterUrl.startsWith('/') ? (
+                      <Image
+                        src={posterUrl}
+                        alt={slide.title}
+                        fill
+                        priority={idx === 0}
+                        fetchPriority={idx === 0 ? 'high' : 'auto'}
+                        sizes="100vw"
+                        quality={68}
+                        className="object-cover object-center filter brightness-[0.92] contrast-[1.05]"
+                      />
+                    ) : (
+                      <img
+                        src={posterUrl}
+                        alt={slide.title}
+                        width={1280}
+                        height={720}
+                        fetchPriority={idx === 0 ? 'high' : 'auto'}
+                        loading="eager"
+                        decoding={idx === 0 ? 'sync' : 'async'}
+                        className="w-full h-full object-cover object-center filter brightness-[0.92] contrast-[1.05]"
+                      />
+                    )}
                     {/* Progressive MP4 video stream mounted after initial paint / interaction */}
                     {slide.videoSrc && isActive && heroVideoReady && (
                       <video
@@ -1350,6 +1364,7 @@ export const HomePage: React.FC = () => {
                           href={getWhatsAppUrl(`Hello Mughal Steel, I am inquiring about your ${serv.title} service.`)}
                           target="_blank"
                           rel="noopener noreferrer"
+                          aria-label={`Inquire on WhatsApp about ${serv.title}`}
                           className="text-xs text-emerald-400 hover:text-emerald-300 flex items-center gap-1.5 font-bold uppercase tracking-wider"
                         >
                           <MessageCircle className="w-3.5 h-3.5" />

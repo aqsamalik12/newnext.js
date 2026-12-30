@@ -1,5 +1,6 @@
 'use client';
 import React from 'react';
+import Image from 'next/image';
 import { Link } from '@/lib/router';
 import { useData } from '../../context/DataContext';
 import { useBranding } from '../../context/BrandingContext';
@@ -79,16 +80,28 @@ export const Footer: React.FC = () => {
           <div className="lg:col-span-4 space-y-5">
             {/* Brand Logo & Name */}
             <Link to="/" className="flex items-center gap-3 group">
-              <img
-                src={footerLogoUrl}
-                alt={companyName}
-                width={64}
-                height={64}
-                loading="lazy"
-                decoding="async"
-                onError={handleImageError}
-                className="h-14 sm:h-16 w-auto object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)] group-hover:scale-105 transition-transform duration-300"
-              />
+              {footerLogoUrl.startsWith('/') ? (
+                <Image
+                  src={footerLogoUrl}
+                  alt={companyName}
+                  width={64}
+                  height={64}
+                  sizes="64px"
+                  quality={75}
+                  className="h-14 sm:h-16 w-14 sm:w-16 object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)] group-hover:scale-105 transition-transform duration-300"
+                />
+              ) : (
+                <img
+                  src={footerLogoUrl}
+                  alt={companyName}
+                  width={64}
+                  height={64}
+                  loading="lazy"
+                  decoding="async"
+                  onError={handleImageError}
+                  className="h-14 sm:h-16 w-auto object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.8)] group-hover:scale-105 transition-transform duration-300"
+                />
+              )}
             </Link>
 
             <p className="text-xs text-slate-400 leading-relaxed">

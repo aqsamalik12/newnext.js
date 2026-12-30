@@ -13,6 +13,7 @@ const nextConfig = {
   },
   experimental: {
     optimizePackageImports: ['lucide-react'],
+    inlineCss: true,
   },
   typescript: { ignoreBuildErrors: false },
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
