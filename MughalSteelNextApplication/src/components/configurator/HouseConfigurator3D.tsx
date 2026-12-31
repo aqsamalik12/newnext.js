@@ -8,6 +8,7 @@ import {
   Download, Maximize2, Minimize2, Check, X, AlertTriangle, CheckCircle2,
   Sliders, Plus, PenTool, Ruler, Eye, Columns, ShieldCheck, RefreshCw,
   ShoppingCart, MessageCircle, Sparkles, Image as ImageIcon, Layers,
+  Sun, Sunset, Moon, DoorOpen, RotateCw, Crosshair, FileText, Palette, Trees,
 } from 'lucide-react';
 import { useData } from '../../context/DataContext';
 import { useAuth } from '../../context/AuthContext';
@@ -19,11 +20,13 @@ import {
   type HouseEditablePart,
   type HousePartCategory,
   type HouseReconstructionModel,
+  type LightingPreset,
   type MeasurementUnit,
   type NormalizedBBox,
   type PhotoQualityReport,
   type PlacedProductSelection,
   type PrivateHouseProject,
+  type ProductBackingStyle,
   type ScaleCalibrationData,
   type Vec3,
 } from '../../types/houseConfigurator';
@@ -38,6 +41,7 @@ import {
   buildEditablePart3DGroup,
   buildProceduralHouseExterior,
   checkProductFitForPart,
+  createArchitecturalSkyDome,
   disposeThreeHierarchy,
   exportHouseGroupToGLB,
 } from '../../utils/house3DGeometryBuilder';
@@ -105,6 +109,40 @@ const UNIT_TO_FEET: Record<MeasurementUnit, number> = {
   in: 1 / 12,
 };
 
+const FINISH_COLOR_SWATCHES: Array<{ id: string; label: string; hex: string }> = [
+  { id: 'original', label: 'Original', hex: 'linear-gradient(135deg,#F5C542,#1E293B)' },
+  { id: '#18181B', label: 'Matte Black', hex: '#18181B' },
+  { id: '#334155', label: 'Charcoal', hex: '#334155' },
+  { id: '#5C4033', label: 'Bronze', hex: '#5C4033' },
+  { id: '#C9A449', label: 'Royal Gold', hex: '#C9A449' },
+  { id: '#E2E8F0', label: 'Ivory Steel', hex: '#E2E8F0' },
+  { id: '#7C2D12', label: 'Corten Rust', hex: '#7C2D12' },
+];
+
+const BACKING_STYLE_OPTIONS: Array<{ id: ProductBackingStyle; label: string }> = [
+  { id: 'auto', label: 'Auto' },
+  { id: 'open_cutout', label: 'Open Bars' },
+  { id: 'matte_black_sheet', label: 'Black Sheet' },
+  { id: 'frosted_polycarbonate', label: 'Frosted Poly' },
+  { id: 'teak_wpc', label: 'Teak WPC' },
+];
+
+const GAUGE_PRICE_MULTIPLIER: Record<'16G' | '14G' | '12G', number> = {
+  '16G': 0.9,
+  '14G': 1.0,
+  '12G': 1.15,
+};
+
+const WALL_PAINT_SWATCHES: Array<{ id: string | null; label: string; hex: string }> = [
+  { id: null, label: 'Photo', hex: 'linear-gradient(135deg,#94A3B8,#E2E8F0)' },
+  { id: '#F8FAFC', label: 'Pure White', hex: '#F8FAFC' },
+  { id: '#EFE6D5', label: 'Travertine', hex: '#EFE6D5' },
+  { id: '#D6D3D1', label: 'Warm Grey', hex: '#D6D3D1' },
+  { id: '#CBD5E1', label: 'Concrete', hex: '#CBD5E1' },
+  { id: '#D4B996', label: 'Sandstone', hex: '#D4B996' },
+  { id: '#334155', label: 'Charcoal', hex: '#334155' },
+];
+
 function formatSpan(feet: number, unit: MeasurementUnit, calibrated: boolean): string {
   const val = feet / UNIT_TO_FEET[unit];
   const suffix = calibrated ? '' : ' (Approx.)';
@@ -136,6 +174,10 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
   const houseRootRef = useRef<THREE.Group | null>(null);
   const partsGroupRef = useRef<THREE.Group | null>(null);
   const drawPreviewGroupRef = useRef<THREE.Group | null>(null);
+  const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
+  const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const fillLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const camGoalRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3 } | null>(null);
 
   // Upload & Reconstruction Job State
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
@@ -168,6 +210,23 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
   const [compareMode, setCompareMode] = useState<'3d' | 'split' | 'original'>('3d');
   const [splitPercent, setSplitPercent] = useState<number>(50);
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  // Enterprise Studio Controls (Time-of-Day Lighting, Gate Swing, 360° Turntable, Landscaping, Hover HUD, CAD Dimensions, Before/After 3D, Wall Paint)
+  const [lightingPreset, setLightingPreset] = useState<LightingPreset>('daylight');
+  const [showLandscaping, setShowLandscaping] = useState<boolean>(true);
+  const [gatesOpen, setGatesOpen] = useState<boolean>(false);
+  const [turntableActive, setTurntableActive] = useState<boolean>(false);
+  const [hoveredPartId, setHoveredPartId] = useState<string | null>(null);
+  const [showDimensions3D, setShowDimensions3D] = useState<boolean>(true);
+  const [beforeAfter3D, setBeforeAfter3D] = useState<'after' | 'before'>('after');
+  const [wallPaintOverride, setWallPaintOverride] = useState<string | null>(null);
+  const [wallPaintOpen, setWallPaintOpen] = useState<boolean>(false);
+
+  const gatesOpenRef = useRef(gatesOpen);
+  const turntableActiveRef = useRef(turntableActive);
+  const hoveredPartIdRef = useRef<string | null>(null);
+  useEffect(() => { gatesOpenRef.current = gatesOpen; }, [gatesOpen]);
+  useEffect(() => { turntableActiveRef.current = turntableActive; }, [turntableActive]);
 
   // Draw Railing Tool
   const [drawRailingActive, setDrawRailingActive] = useState<boolean>(false);
@@ -475,9 +534,10 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#0B1220');
+    scene.fog = new THREE.Fog('#DBEAFE', 85, 225);
     sceneRef.current = scene;
 
-    const camera = new THREE.PerspectiveCamera(model.alignedCamera.fovDeg || 40, width / height, 0.2, 300);
+    const camera = new THREE.PerspectiveCamera(model.alignedCamera.fovDeg || 40, width / height, 0.2, 340);
     camera.position.set(
       model.alignedCamera.position.x,
       model.alignedCamera.position.y,
@@ -489,9 +549,9 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.08;
     mount.innerHTML = '';
     mount.appendChild(renderer.domElement);
     rendererRef.current = renderer;
@@ -500,22 +560,29 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
     const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
 
-    const hemi = new THREE.HemisphereLight('#F8FAFC', '#1E293B', 0.72);
+    const hemi = new THREE.HemisphereLight('#F8FAFC', '#334155', 0.85);
     scene.add(hemi);
+    hemiLightRef.current = hemi;
 
-    const sun = new THREE.DirectionalLight('#FFFBEB', 1.45);
-    sun.position.set(28, 42, 36);
+    const sun = new THREE.DirectionalLight('#FFFBEB', 1.65);
+    sun.position.set(32, 46, 38);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.camera.left = -45;
-    sun.shadow.camera.right = 45;
-    sun.shadow.camera.top = 45;
-    sun.shadow.camera.bottom = -45;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0004;
+    sun.shadow.camera.left = -52;
+    sun.shadow.camera.right = 52;
+    sun.shadow.camera.top = 52;
+    sun.shadow.camera.bottom = -52;
     scene.add(sun);
+    sunLightRef.current = sun;
 
-    const fill = new THREE.DirectionalLight('#93C5FD', 0.45);
+    const fill = new THREE.DirectionalLight('#93C5FD', 0.48);
     fill.position.set(-28, 18, -22);
     scene.add(fill);
+    fillLightRef.current = fill;
+
+    const skyDome = createArchitecturalSkyDome(lightingPreset);
+    scene.add(skyDome);
 
     const houseRoot = new THREE.Group();
     houseRoot.name = 'ConfiguredHouseRoot';
@@ -535,9 +602,10 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
-    controls.maxPolarAngle = Math.PI / 2 - 0.02;
-    controls.minDistance = 12;
-    controls.maxDistance = 120;
+    controls.maxPolarAngle = Math.PI / 2 - 0.015;
+    controls.minDistance = 10;
+    controls.maxDistance = 125;
+    controls.autoRotateSpeed = 1.1;
     controls.target.set(
       model.alignedCamera.target.x,
       model.alignedCamera.target.y,
@@ -546,9 +614,40 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
     controls.update();
     controlsRef.current = controls;
 
-    // Click/tap selection without triggering on camera orbit drag!
+    // Pause animated camera glide or turntable the moment user grabs the scene
+    const onControlStart = () => {
+      camGoalRef.current = null;
+      if (turntableActiveRef.current) {
+        turntableActiveRef.current = false;
+        setTurntableActive(false);
+      }
+    };
+    controls.addEventListener('start', onControlStart);
+
+    // Click/tap selection + smooth hover highlight without triggering on camera orbit drag!
     let downX = 0;
     let downY = 0;
+    let lastHoverCheck = 0;
+    const onPointerMove = (e: PointerEvent) => {
+      const now = performance.now();
+      if (now - lastHoverCheck < 55 || !partsGroupRef.current) return;
+      lastHoverCheck = now;
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(ndc, camera);
+      const hits = rc.intersectObject(partsGroupRef.current, true);
+      const found = hits.find((h) => h.object.userData?.partId);
+      const nextId = found ? String(found.object.userData.partId) : null;
+      renderer.domElement.style.cursor = nextId ? 'pointer' : 'grab';
+      if (nextId !== hoveredPartIdRef.current) {
+        hoveredPartIdRef.current = nextId;
+        setHoveredPartId(nextId);
+      }
+    };
     const onPointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
@@ -601,6 +700,7 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
       setPreviewSelection(null);
     };
 
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
@@ -617,6 +717,34 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
     let rafId = 0;
     const renderLoop = () => {
       rafId = requestAnimationFrame(renderLoop);
+
+      // 1. Smooth Animated Camera Glide
+      if (camGoalRef.current) {
+        camera.position.lerp(camGoalRef.current.pos, 0.11);
+        controls.target.lerp(camGoalRef.current.target, 0.11);
+        if (
+          camera.position.distanceTo(camGoalRef.current.pos) < 0.25 &&
+          controls.target.distanceTo(camGoalRef.current.target) < 0.15
+        ) {
+          camGoalRef.current = null;
+        }
+      }
+
+      // 2. Smooth 360° Cinematic Turntable Orbit
+      controls.autoRotate = turntableActiveRef.current;
+
+      // 3. Smooth Hinged Gate Open / Close Animation (76 deg inward swing!)
+      if (partsGroupRef.current) {
+        const targetAngle = gatesOpenRef.current ? 1.32 : 0;
+        partsGroupRef.current.traverse((obj) => {
+          if (obj.userData?.gateHinge === 'left') {
+            obj.rotation.y += (targetAngle - obj.rotation.y) * 0.08;
+          } else if (obj.userData?.gateHinge === 'right') {
+            obj.rotation.y += (-targetAngle - obj.rotation.y) * 0.08;
+          }
+        });
+      }
+
       controls.update();
       renderer.render(scene, camera);
     };
@@ -625,6 +753,8 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      controls.removeEventListener('start', onControlStart);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       controls.dispose();
@@ -636,7 +766,59 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
     };
   }, [model?.id]);
 
-  // Rebuild Base House Exterior when model or cleaned texture updates
+  // Apply Time-of-Day Sky Dome, Atmospheric Fog & Architectural Studio Lighting Preset
+  useEffect(() => {
+    const scene = sceneRef.current;
+    const renderer = rendererRef.current;
+    const hemi = hemiLightRef.current;
+    const sun = sunLightRef.current;
+    const fill = fillLightRef.current;
+    if (!scene || !renderer || !hemi || !sun || !fill) return;
+
+    const oldSky = scene.getObjectByName('ArchitecturalSkyDome');
+    if (oldSky) {
+      disposeThreeHierarchy(oldSky);
+      scene.remove(oldSky);
+    }
+    scene.add(createArchitecturalSkyDome(lightingPreset));
+
+    if (lightingPreset === 'daylight') {
+      scene.fog = new THREE.Fog('#DBEAFE', 90, 230);
+      hemi.color.set('#F8FAFC');
+      hemi.groundColor.set('#475569');
+      hemi.intensity = 0.88;
+      sun.color.set('#FFFBEB');
+      sun.intensity = 1.65;
+      sun.position.set(32, 46, 38);
+      fill.color.set('#93C5FD');
+      fill.intensity = 0.48;
+      renderer.toneMappingExposure = 1.08;
+    } else if (lightingPreset === 'golden_hour') {
+      scene.fog = new THREE.Fog('#9A3412', 85, 225);
+      hemi.color.set('#FDE68A');
+      hemi.groundColor.set('#3F2A1D');
+      hemi.intensity = 0.65;
+      sun.color.set('#FB923C');
+      sun.intensity = 1.95;
+      sun.position.set(55, 16, 26);
+      fill.color.set('#A855F7');
+      fill.intensity = 0.32;
+      renderer.toneMappingExposure = 1.02;
+    } else {
+      scene.fog = new THREE.Fog('#070C15', 75, 210);
+      hemi.color.set('#3B82F6');
+      hemi.groundColor.set('#090D16');
+      hemi.intensity = 0.32;
+      sun.color.set('#93C5FD');
+      sun.intensity = 0.42;
+      sun.position.set(-24, 38, 22);
+      fill.color.set('#1E3A8A');
+      fill.intensity = 0.25;
+      renderer.toneMappingExposure = 1.15;
+    }
+  }, [lightingPreset, model?.id]);
+
+  // Rebuild Base House Exterior when model, cleaned texture, lighting preset, wall paint, or landscaping updates
   useEffect(() => {
     const houseRoot = houseRootRef.current;
     const partsGroup = partsGroupRef.current;
@@ -648,29 +830,76 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
       houseRoot.remove(oldBase);
     }
 
-    const baseExterior = buildProceduralHouseExterior(model, cleanedFrontTextureUrl);
+    const baseExterior = buildProceduralHouseExterior(model, cleanedFrontTextureUrl, {
+      lightingPreset,
+      showLandscaping,
+      wallPaintOverride,
+    });
     houseRoot.add(baseExterior);
-    // Keep houseRoot scaled if user calibrated scale
     const sf = calibration.scaleFactor || 1;
     houseRoot.scale.set(sf, sf, sf);
-  }, [model, cleanedFrontTextureUrl, calibration.scaleFactor]);
+  }, [model, cleanedFrontTextureUrl, calibration.scaleFactor, lightingPreset, showLandscaping, wallPaintOverride]);
 
-  // Rebuild Editable Parts & Blue Selection Outline whenever placements, preview, or selection changes
+  // Rebuild Editable Parts & Blue/Cyan Selection/Hover Outline + 3D CAD Dimension Badges
   useEffect(() => {
     const partsGroup = partsGroupRef.current;
     if (!partsGroup || !model) return;
     disposeThreeHierarchy(partsGroup);
     while (partsGroup.children.length > 0) partsGroup.remove(partsGroup.children[0]);
 
+    const sf = calibration.scaleFactor || 1;
+    const uFactor = UNIT_TO_FEET[calibration.unit];
     for (const part of model.editableParts) {
       const activeSel =
-        previewSelection && previewSelection.partId === part.id
+        beforeAfter3D === 'before'
+          ? undefined
+          : previewSelection && previewSelection.partId === part.id
           ? previewSelection
           : placements[part.id];
-      const partObj = buildEditablePart3DGroup(part, activeSel, selectedPartId === part.id, false);
+      const dimLabel = `${((part.widthFt * sf) / uFactor).toFixed(1)} ${calibration.unit} × ${((part.heightFt * sf) / uFactor).toFixed(1)} ${calibration.unit}`;
+      const partObj = buildEditablePart3DGroup(
+        part,
+        activeSel,
+        selectedPartId === part.id,
+        false,
+        hoveredPartId === part.id && selectedPartId !== part.id,
+        { show: showDimensions3D, label: dimLabel }
+      );
       partsGroup.add(partObj);
     }
-  }, [model, placements, previewSelection, selectedPartId]);
+  }, [model, placements, previewSelection, selectedPartId, hoveredPartId, showDimensions3D, beforeAfter3D, calibration.scaleFactor, calibration.unit]);
+
+  // Pro Studio Keyboard Shortcuts (Ctrl+Z Undo, Ctrl+Y Redo, G Open/Close Gate, 1/2/3 Lighting, Esc Cancel)
+  useEffect(() => {
+    if (!model) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        handleRedo();
+      } else if (e.key === 'Escape') {
+        setSelectedPartId(null);
+        setPreviewSelection(null);
+        setDrawRailingActive(false);
+        setCalibrateOpen(false);
+      } else if (e.key.toLowerCase() === 'g' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        setGatesOpen((v) => !v);
+      } else if (e.key === '1' && !e.ctrlKey && !e.metaKey) {
+        setLightingPreset('daylight');
+      } else if (e.key === '2' && !e.ctrlKey && !e.metaKey) {
+        setLightingPreset('golden_hour');
+      } else if (e.key === '3' && !e.ctrlKey && !e.metaKey) {
+        setLightingPreset('night_showcase');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   // Render live Draw Railing & Scale Calibration markers in 3D
   useEffect(() => {
@@ -711,31 +940,46 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
   }, [drawRailingActive, drawnRailingPoints, calibrateOpen, calibratingPoints]);
 
   // =========================================================================
-  // CAMERA SHORTCUTS (Front, Left, Right, Back, Top, Reset View)
+  // SMOOTH ANIMATED CAMERA SHORTCUTS (Front, Left, Right, Back, Top, Focus, Reset)
   // =========================================================================
-  const setCameraView = (view: 'front' | 'left' | 'right' | 'back' | 'top' | 'reset') => {
-    const cam = cameraRef.current;
-    const ctrl = controlsRef.current;
-    if (!cam || !ctrl || !model) return;
+  const setCameraView = (view: 'front' | 'left' | 'right' | 'back' | 'top' | 'reset' | 'focus') => {
+    if (!model) return;
+    setTurntableActive(false);
     const d = Math.max(46, model.houseWidthFt * 1.2 + model.houseDepthFt * 0.5);
     const ty = model.storeys * model.storeyHeightFt * 0.44;
-    if (view === 'reset' || view === 'front') {
-      cam.position.set(model.alignedCamera.position.x, model.alignedCamera.position.y, model.alignedCamera.position.z);
-      ctrl.target.set(model.alignedCamera.target.x, model.alignedCamera.target.y, model.alignedCamera.target.z);
-    } else if (view === 'left') {
-      cam.position.set(-d, ty + 4, 8);
-      ctrl.target.set(0, ty, 2);
-    } else if (view === 'right') {
-      cam.position.set(d, ty + 4, 8);
-      ctrl.target.set(0, ty, 2);
-    } else if (view === 'back') {
-      cam.position.set(0, ty + 5, -d);
-      ctrl.target.set(0, ty, 0);
-    } else if (view === 'top') {
-      cam.position.set(0, d * 1.25, 10);
-      ctrl.target.set(0, 0, 4);
+    if (view === 'focus' && selectedPart) {
+      const sf = calibration.scaleFactor || 1;
+      const tgt = new THREE.Vector3(
+        selectedPart.position.x * sf,
+        selectedPart.position.y * sf,
+        selectedPart.position.z * sf
+      );
+      const dist = Math.max(15, selectedPart.widthFt * 1.35);
+      const offset =
+        selectedPart.side === 'left'
+          ? new THREE.Vector3(-dist, 3, 5)
+          : selectedPart.side === 'right'
+          ? new THREE.Vector3(dist, 3, 5)
+          : selectedPart.side === 'rear'
+          ? new THREE.Vector3(0, 3, -dist)
+          : new THREE.Vector3(3, 2.5, dist);
+      camGoalRef.current = { pos: tgt.clone().add(offset), target: tgt };
+      return;
     }
-    ctrl.update();
+    if (view === 'reset' || view === 'front') {
+      camGoalRef.current = {
+        pos: new THREE.Vector3(model.alignedCamera.position.x, model.alignedCamera.position.y, model.alignedCamera.position.z),
+        target: new THREE.Vector3(model.alignedCamera.target.x, model.alignedCamera.target.y, model.alignedCamera.target.z),
+      };
+    } else if (view === 'left') {
+      camGoalRef.current = { pos: new THREE.Vector3(-d, ty + 4, 8), target: new THREE.Vector3(0, ty, 2) };
+    } else if (view === 'right') {
+      camGoalRef.current = { pos: new THREE.Vector3(d, ty + 4, 8), target: new THREE.Vector3(0, ty, 2) };
+    } else if (view === 'back') {
+      camGoalRef.current = { pos: new THREE.Vector3(0, ty + 5, -d), target: new THREE.Vector3(0, ty, 0) };
+    } else if (view === 'top') {
+      camGoalRef.current = { pos: new THREE.Vector3(0, d * 1.25, 10), target: new THREE.Vector3(0, 0, 4) };
+    }
   };
 
   // =========================================================================
@@ -1336,6 +1580,202 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
     showToast('Clean PNG preview downloaded (without menus or selection outlines).');
   };
 
+  // Export real binary .GLB of the customer's customized 3D house + converted website products!
+  const handleDownloadGLB = async () => {
+    if (!houseRootRef.current || !model) return;
+    try {
+      const glbBuf = await exportHouseGroupToGLB(houseRootRef.current);
+      const blob = new Blob([glbBuf], { type: 'model/gltf-binary' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${projectName.replace(/\s+/g, '-').toLowerCase()}-3d-house.glb`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast(`Exported 3D .GLB model (${Math.round(glbBuf.byteLength / 1024)} KB) ready for any 3D/AR viewer!`);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not export 3D .GLB model.');
+    }
+  };
+
+  // Generate Branded Mughal Steel Architectural Proposal & BOQ Spec Sheet PNG!
+  const handleDownloadSpecSheetPNG = () => {
+    const renderer = rendererRef.current;
+    const scene = sceneRef.current;
+    const camera = cameraRef.current;
+    const partsGroup = partsGroupRef.current;
+    if (!renderer || !scene || !camera || !model) return;
+
+    const hiddenOutlines: THREE.Object3D[] = [];
+    partsGroup?.traverse((obj) => {
+      if (obj.name === '__selection_outline__' && obj.visible) {
+        obj.visible = false;
+        hiddenOutlines.push(obj);
+      }
+    });
+    renderer.render(scene, camera);
+    const srcCanvas = renderer.domElement;
+
+    const sheetW = 1600;
+    const rowH = 38;
+    const rowsCount = Math.max(1, confirmedSelections.length);
+    const sheetH = 820 + rowsCount * rowH + 130;
+    const out = document.createElement('canvas');
+    out.width = sheetW;
+    out.height = sheetH;
+    const ctx = out.getContext('2d');
+    if (ctx) {
+      // Dark architectural navy backdrop
+      ctx.fillStyle = '#070C15';
+      ctx.fillRect(0, 0, sheetW, sheetH);
+
+      // Gold top header bar
+      ctx.fillStyle = '#0B1324';
+      ctx.fillRect(0, 0, sheetW, 92);
+      ctx.fillStyle = '#F5C542';
+      ctx.fillRect(0, 88, sheetW, 4);
+      ctx.font = 'bold 28px Inter, sans-serif';
+      ctx.fillText('MUGHAL STEEL FABRICATION — 3D ARCHITECTURAL PROPOSAL', 42, 46);
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '15px monospace';
+      ctx.fillText(
+        `PROJECT: ${projectName.toUpperCase()}  |  ${model.storeys}-STOREY  |  LIGHTING: ${lightingPreset.replace('_', ' ').toUpperCase()}  |  DATE: ${new Date().toLocaleDateString()}`,
+        42,
+        74
+      );
+
+      // Clean 3D house render viewport
+      const imgW = sheetW - 84;
+      const imgH = 660;
+      ctx.drawImage(srcCanvas, 42, 114, imgW, imgH);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(42, 114, imgW, imgH);
+
+      // Itemized BOQ Table
+      const tableY = 804;
+      ctx.fillStyle = '#142038';
+      ctx.fillRect(42, tableY, imgW, 38);
+      ctx.fillStyle = '#F5C542';
+      ctx.font = 'bold 14px monospace';
+      ctx.fillText('SECTION', 58, tableY + 24);
+      ctx.fillText('PRODUCT CODE & DESIGN', 360, tableY + 24);
+      ctx.fillText('DIMENSIONS', 820, tableY + 24);
+      ctx.fillText('FINISH / GAUGE / BACKING', 1030, tableY + 24);
+      ctx.fillText('EST. PKR', 1390, tableY + 24);
+
+      const sf = calibration.scaleFactor || 1;
+      if (confirmedSelections.length === 0) {
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '15px Inter, sans-serif';
+        ctx.fillText('Base 3D Exterior Preview — No Mughal Steel items applied yet.', 58, tableY + 66);
+      } else {
+        confirmedSelections.forEach((sel, idx) => {
+          const y = tableY + 38 + idx * rowH;
+          ctx.fillStyle = idx % 2 === 0 ? '#0B1324' : '#0F1A2E';
+          ctx.fillRect(42, y, imgW, rowH);
+          const part = model.editableParts.find((p) => p.id === sel.partId);
+          const wFt = (part?.widthFt || 8) * sf;
+          const hFt = (part?.heightFt || 6) * sf;
+          const gMult = GAUGE_PRICE_MULTIPLIER[sel.steelGauge || '14G'];
+          const est = Math.round(Math.max(4, wFt * hFt) * (sel.pricePerSqFt || 2500) * gMult);
+
+          ctx.fillStyle = '#F8FAFC';
+          ctx.font = 'bold 14px Inter, sans-serif';
+          ctx.fillText((part?.label || sel.category).slice(0, 30), 58, y + 24);
+          ctx.fillStyle = '#F5C542';
+          ctx.fillText(`${sel.productCode} — ${sel.productName}`.slice(0, 40), 360, y + 24);
+          ctx.fillStyle = '#CBD5E1';
+          ctx.font = '13px monospace';
+          ctx.fillText(`${wFt.toFixed(1)}ft x ${hFt.toFixed(1)}ft`, 820, y + 24);
+          const finishLabel = FINISH_COLOR_SWATCHES.find((f) => f.id === (sel.customFinishColor || 'original'))?.label || 'Original';
+          const backLabel = BACKING_STYLE_OPTIONS.find((b) => b.id === (sel.backingStyle || 'auto'))?.label || 'Auto';
+          ctx.fillText(`${finishLabel} / ${sel.steelGauge || '14G'} / ${backLabel}`, 1030, y + 24);
+          ctx.fillStyle = '#34D399';
+          ctx.font = 'bold 14px monospace';
+          ctx.fillText(`Rs. ${est.toLocaleString()}`, 1390, y + 24);
+        });
+      }
+
+      // Footer total + disclaimer
+      const footY = tableY + 38 + rowsCount * rowH + 18;
+      ctx.fillStyle = '#0B1324';
+      ctx.fillRect(42, footY, imgW, 64);
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '13px monospace';
+      const notice = `${model.estimatedSides.length > 0 ? `Estimated views: ${model.estimatedSides.join('/')}  •  ` : ''}${calibration.calibrated ? calibration.note : 'Approximate dimensions — on-site laser verification before fabrication'}`;
+      ctx.fillText(notice, 58, footY + 38);
+      ctx.fillStyle = '#F5C542';
+      ctx.font = 'bold 20px monospace';
+      ctx.fillText(`TOTAL EST: Rs. ${totalEstimatedPKR.toLocaleString()}`, 1180, footY + 40);
+    }
+
+    hiddenOutlines.forEach((o) => {
+      o.visible = true;
+    });
+    renderer.render(scene, camera);
+
+    const url = out.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${projectName.replace(/\s+/g, '-').toLowerCase()}-mughal-steel-proposal.png`;
+    a.click();
+    showToast('Downloaded Mughal Steel Branded Architectural Proposal & BOQ Spec Sheet!');
+  };
+
+  // Live update powder-coat finish, backing sheet, relief depth, or steel gauge on active 3D selection
+  const activePartSelection: PlacedProductSelection | null = selectedPart
+    ? previewSelection && previewSelection.partId === selectedPart.id
+      ? previewSelection
+      : placements[selectedPart.id] || null
+    : null;
+
+  const updateActiveSelectionStyle = (patch: Partial<PlacedProductSelection>) => {
+    if (!selectedPart || !activePartSelection) return;
+    if (previewSelection && previewSelection.partId === selectedPart.id) {
+      setPreviewSelection({ ...previewSelection, ...patch, updatedAt: Date.now() });
+    } else if (placements[selectedPart.id]) {
+      setPlacements((prev) => ({
+        ...prev,
+        [selectedPart.id]: { ...prev[selectedPart.id], ...patch, updatedAt: Date.now() },
+      }));
+    }
+  };
+
+  // Sync the active powder-coat finish, backing sheet & gauge across ALL customized sections on the house!
+  const handleSyncFinishToAllSections = () => {
+    if (!activePartSelection) return;
+    const keys = Object.keys(placements);
+    if (keys.length === 0) return;
+    pushHistory();
+    setPlacements((prev) => {
+      const next: Record<string, PlacedProductSelection> = {};
+      for (const k of Object.keys(prev)) {
+        next[k] = {
+          ...prev[k],
+          customFinishColor: activePartSelection.customFinishColor,
+          finish: activePartSelection.finish,
+          backingStyle: activePartSelection.backingStyle,
+          steelGauge: activePartSelection.steelGauge,
+          updatedAt: Date.now(),
+        };
+      }
+      return next;
+    });
+    showToast(`Synced ${activePartSelection.finish} (${activePartSelection.steelGauge || '14G'}) across all ${keys.length} customized sections!`);
+  };
+
+  const totalCustomizedSqFt = useMemo(() => {
+    if (!model) return 0;
+    const sf = calibration.scaleFactor || 1;
+    return Object.values(placements)
+      .filter((s) => s.confirmed)
+      .reduce((sum, sel) => {
+        const part = model.editableParts.find((p) => p.id === sel.partId);
+        return sum + (part ? Math.max(4, Math.round(part.widthFt * sf * part.heightFt * sf)) : 0);
+      }, 0);
+  }, [placements, model, calibration.scaleFactor]);
+
   // =========================================================================
   // CHECKOUT / CART / WHATSAPP INQUIRY BRIDGE (Requires confirmed measurements!)
   // =========================================================================
@@ -1351,7 +1791,8 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
       const part = model.editableParts.find((p) => p.id === sel.partId);
       if (!part) return sum;
       const area = Math.max(4, part.widthFt * sf * part.heightFt * sf);
-      return sum + Math.round(area * (sel.pricePerSqFt || 2500));
+      const gaugeMult = GAUGE_PRICE_MULTIPLIER[sel.steelGauge || '14G'];
+      return sum + Math.round(area * (sel.pricePerSqFt || 2500) * gaugeMult);
     }, 0);
   }, [confirmedSelections, model, calibration.scaleFactor]);
 
@@ -1396,6 +1837,8 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
       };
       const wFt = Number((part.widthFt * sf).toFixed(2));
       const hFt = Number((part.heightFt * sf).toFixed(2));
+      const gaugeText = sel.steelGauge === '12G' ? '12-Gauge' : sel.steelGauge === '16G' ? '16-Gauge' : '14-Gauge';
+      const backingText = BACKING_STYLE_OPTIONS.find((b) => b.id === (sel.backingStyle || 'auto'))?.label || 'Auto';
       return computeStudioLine({
         start: { x: -wFt / 2, y: 0, z: 0 },
         end: { x: wFt / 2, y: 0, z: 0 },
@@ -1403,8 +1846,8 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
         surfaceName: part.label,
         product: matchedProd,
         materialName: sel.material,
-        gaugeLabel: '14-Gauge',
-        coating: sel.finish,
+        gaugeLabel: gaugeText,
+        coating: `${sel.finish} • Backing: ${backingText}`,
         heightFt: hFt,
         quantity: 1,
         calibration: cal,
@@ -1438,7 +1881,8 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
       let msg = `*MUGHAL STEEL — DESIGN YOUR HOUSE 3D QUOTATION*\nRef: ${saved.designCode}\nHouse: ${projectName} (${model.storeys}-Storey)\nScale: ${calibration.calibrated ? calibration.note : 'Approximate — Site verification requested'}\n\n`;
       confirmedSelections.forEach((sel, idx) => {
         const part = model.editableParts.find((p) => p.id === sel.partId);
-        msg += `${idx + 1}. ${part?.label}: *${sel.productCode}* — ${sel.productName} (${formatSpan((part?.widthFt || 8) * sf, calibration.unit, calibration.calibrated)})\n`;
+        const backingText = BACKING_STYLE_OPTIONS.find((b) => b.id === (sel.backingStyle || 'auto'))?.label || 'Auto';
+        msg += `${idx + 1}. ${part?.label}: *${sel.productCode}* — ${sel.productName} | ${sel.steelGauge || '14G'} | ${sel.finish} | Backing: ${backingText} (${formatSpan((part?.widthFt || 8) * sf, calibration.unit, calibration.calibrated)})\n`;
       });
       msg += `\n*Estimated Total:* Rs. ${totalEstimatedPKR.toLocaleString()}`;
       window.open(getWhatsAppUrl(msg), '_blank');
@@ -1853,96 +2297,277 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
           {/* LEFT 8 COLS: 360° 3D VIEWPORT + TOOL RIBBON */}
           <div className="xl:col-span-8 space-y-3">
             {/* ACTION TOOLBAR */}
-            <div className="bg-[#0B1324] border border-slate-700/80 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex flex-wrap items-center gap-1">
-                {(['front', 'left', 'right', 'back', 'top', 'reset'] as const).map((v) => (
+            <div className="bg-[#0B1324] border border-slate-700/80 rounded-xl p-2.5 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1">
+                  {(['front', 'left', 'right', 'back', 'top', 'reset'] as const).map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setCameraView(v)}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#142038] hover:bg-[#F5C542] text-slate-200 hover:text-[#070C15] text-[10px] font-extrabold uppercase cursor-pointer transition"
+                    >
+                      {v === 'reset' ? 'Reset View' : v}
+                    </button>
+                  ))}
+                  {selectedPart && (
+                    <button
+                      type="button"
+                      onClick={() => setCameraView('focus')}
+                      title="Smoothly zoom into the selected section"
+                      className="px-2.5 py-1.5 rounded-lg bg-blue-600/25 border border-blue-500/60 hover:bg-blue-600 text-blue-200 hover:text-white text-[10px] font-extrabold uppercase flex items-center gap-1 cursor-pointer transition"
+                    >
+                      <Crosshair className="w-3 h-3" />
+                      <span>Focus</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {uploadedPhotoUrl && (
+                    <div className="flex bg-[#070D19] border border-slate-700 rounded-lg p-0.5 text-[10px] font-bold">
+                      {(
+                        [
+                          { id: '3d', label: '3D' },
+                          { id: 'split', label: 'Compare' },
+                          { id: 'original', label: 'Original' },
+                        ] as const
+                      ).map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setCompareMode(m.id)}
+                          className={`px-2 py-1 rounded uppercase cursor-pointer ${
+                            compareMode === m.id ? 'bg-[#F5C542] text-[#070C15]' : 'text-slate-400 hover:text-white'
+                          }`}
+                        >
+                          {m.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   <button
-                    key={v}
                     type="button"
-                    onClick={() => setCameraView(v)}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#142038] hover:bg-[#F5C542] text-slate-200 hover:text-[#070C15] text-[10px] font-extrabold uppercase cursor-pointer transition"
+                    disabled={historyPast.length === 0}
+                    onClick={handleUndo}
+                    title="Undo"
+                    className="p-1.5 rounded-lg bg-[#142038] border border-slate-700 disabled:opacity-35 text-slate-200 hover:text-[#F5C542] cursor-pointer"
                   >
-                    {v === 'reset' ? 'Reset View' : v}
+                    <Undo2 className="w-3.5 h-3.5" />
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    disabled={historyFuture.length === 0}
+                    onClick={handleRedo}
+                    title="Redo"
+                    className="p-1.5 rounded-lg bg-[#142038] border border-slate-700 disabled:opacity-35 text-slate-200 hover:text-[#F5C542] cursor-pointer"
+                  >
+                    <Redo2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleResetDesign}
+                    title="Reset Design"
+                    className="px-2 py-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-200 hover:text-red-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSavePrivateProject()}
+                    className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Save className="w-3 h-3" />
+                    <span>Save</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleFullscreen}
+                    title="Fullscreen"
+                    className="p-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-200 hover:text-[#F5C542] cursor-pointer"
+                  >
+                    {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                {uploadedPhotoUrl && (
+              {/* STUDIO SHOWCASE CONTROLS: TIME-OF-DAY LIGHTING, GATE SWING, 360° TURNTABLE & PRO EXPORTS */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/90">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <div className="flex bg-[#070D19] border border-slate-700 rounded-lg p-0.5 text-[10px] font-bold">
-                    {(
-                      [
-                        { id: '3d', label: '3D' },
-                        { id: 'split', label: 'Compare' },
-                        { id: 'original', label: 'Original' },
-                      ] as const
-                    ).map((m) => (
+                    <button
+                      type="button"
+                      onClick={() => setLightingPreset('daylight')}
+                      className={`px-2 py-1 rounded flex items-center gap-1 cursor-pointer ${
+                        lightingPreset === 'daylight' ? 'bg-sky-500 text-[#070C15] font-extrabold' : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Sun className="w-3 h-3" />
+                      <span>Daylight</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLightingPreset('golden_hour')}
+                      className={`px-2 py-1 rounded flex items-center gap-1 cursor-pointer ${
+                        lightingPreset === 'golden_hour' ? 'bg-amber-500 text-[#070C15] font-extrabold' : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Sunset className="w-3 h-3" />
+                      <span>Golden Hour</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLightingPreset('night_showcase')}
+                      className={`px-2 py-1 rounded flex items-center gap-1 cursor-pointer ${
+                        lightingPreset === 'night_showcase' ? 'bg-indigo-500 text-white font-extrabold' : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Moon className="w-3 h-3" />
+                      <span>Night LED</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setGatesOpen((v) => !v)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold uppercase flex items-center gap-1 border cursor-pointer transition ${
+                      gatesOpen
+                        ? 'bg-[#F5C542] border-[#F5C542] text-[#070C15]'
+                        : 'bg-[#142038] border-slate-700 text-slate-200 hover:border-[#F5C542]'
+                    }`}
+                  >
+                    <DoorOpen className="w-3.5 h-3.5" />
+                    <span>{gatesOpen ? 'Close Gate' : 'Open Gate'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTurntableActive((v) => !v)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold uppercase flex items-center gap-1 border cursor-pointer transition ${
+                      turntableActive
+                        ? 'bg-blue-600 border-blue-400 text-white'
+                        : 'bg-[#142038] border-slate-700 text-slate-200 hover:border-blue-400'
+                    }`}
+                  >
+                    <RotateCw className={`w-3 h-3 ${turntableActive ? 'animate-spin' : ''}`} />
+                    <span>360° Orbit</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowLandscaping((v) => !v)}
+                    title="Toggle driveway landscaping & planters"
+                    className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 border cursor-pointer transition ${
+                      showLandscaping
+                        ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-200'
+                        : 'bg-[#142038] border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    <Trees className="w-3 h-3" />
+                    <span>Yard</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowDimensions3D((v) => !v)}
+                    title="Toggle floating 3D CAD dimension badges"
+                    className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 border cursor-pointer transition ${
+                      showDimensions3D
+                        ? 'bg-blue-600/20 border-blue-400 text-blue-200'
+                        : 'bg-[#142038] border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    <Ruler className="w-3 h-3" />
+                    <span>3D Dims</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setWallPaintOpen((v) => !v)}
+                    title="Preview repainting house exterior walls"
+                    className={`px-2 py-1.5 rounded-lg text-[10px] font-bold flex items-center gap-1 border cursor-pointer transition ${
+                      wallPaintOverride || wallPaintOpen
+                        ? 'bg-purple-600/25 border-purple-400 text-purple-200'
+                        : 'bg-[#142038] border-slate-700 text-slate-300 hover:border-purple-400'
+                    }`}
+                  >
+                    <Palette className="w-3 h-3" />
+                    <span>Wall Paint</span>
+                  </button>
+
+                  {confirmedSelections.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setBeforeAfter3D((v) => (v === 'after' ? 'before' : 'after'))}
+                      title="Compare Base 3D House vs Mughal Steel Customized 3D House"
+                      className={`px-2.5 py-1.5 rounded-lg text-[10px] font-extrabold uppercase flex items-center gap-1 border cursor-pointer transition ${
+                        beforeAfter3D === 'before'
+                          ? 'bg-amber-500 border-amber-300 text-[#070C15]'
+                          : 'bg-[#142038] border-slate-700 text-slate-200 hover:border-amber-400'
+                      }`}
+                    >
+                      <Columns className="w-3 h-3" />
+                      <span>{beforeAfter3D === 'before' ? 'Viewing Before' : 'Before / After'}</span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleDownloadCleanPreview}
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download className="w-3 h-3" />
+                    <span>PNG Preview</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadSpecSheetPNG}
+                    title="Download Mughal Steel branded 3D proposal & BOQ table"
+                    className="px-2.5 py-1.5 rounded-lg bg-[#142038] border border-[#F5C542]/60 hover:bg-[#F5C542] text-[#F5C542] hover:text-[#070C15] text-[10px] font-extrabold flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <FileText className="w-3 h-3" />
+                    <span>Proposal Sheet</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDownloadGLB()}
+                    title="Download real binary 3D .GLB file"
+                    className="px-2.5 py-1.5 rounded-lg bg-[#142038] border border-slate-600 hover:border-blue-400 text-slate-200 hover:text-white text-[10px] font-extrabold flex items-center gap-1 cursor-pointer transition"
+                  >
+                    <Box className="w-3 h-3 text-blue-400" />
+                    <span>3D .GLB</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* OPTIONAL HOUSE EXTERIOR WALL PAINT PREVIEW STRIP */}
+              {wallPaintOpen && (
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 text-[10px]">
+                  <span className="font-mono font-bold uppercase text-purple-300">Exterior Wall Paint:</span>
+                  {WALL_PAINT_SWATCHES.map((wp) => {
+                    const active = wallPaintOverride === wp.id;
+                    return (
                       <button
-                        key={m.id}
+                        key={wp.label}
                         type="button"
-                        onClick={() => setCompareMode(m.id)}
-                        className={`px-2 py-1 rounded uppercase cursor-pointer ${
-                          compareMode === m.id ? 'bg-[#F5C542] text-[#070C15]' : 'text-slate-400 hover:text-white'
+                        onClick={() => setWallPaintOverride(wp.id)}
+                        className={`px-2 py-1 rounded-md border font-bold flex items-center gap-1.5 cursor-pointer ${
+                          active
+                            ? 'bg-purple-600/30 border-purple-400 text-white'
+                            : 'bg-[#070D19] border-slate-700 text-slate-300 hover:border-slate-500'
                         }`}
                       >
-                        {m.label}
+                        <span className="w-3 h-3 rounded-full border border-white/30" style={{ background: wp.hex }} />
+                        <span>{wp.label}</span>
                       </button>
-                    ))}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  disabled={historyPast.length === 0}
-                  onClick={handleUndo}
-                  title="Undo"
-                  className="p-1.5 rounded-lg bg-[#142038] border border-slate-700 disabled:opacity-35 text-slate-200 hover:text-[#F5C542] cursor-pointer"
-                >
-                  <Undo2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  disabled={historyFuture.length === 0}
-                  onClick={handleRedo}
-                  title="Redo"
-                  className="p-1.5 rounded-lg bg-[#142038] border border-slate-700 disabled:opacity-35 text-slate-200 hover:text-[#F5C542] cursor-pointer"
-                >
-                  <Redo2 className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetDesign}
-                  title="Reset Design"
-                  className="px-2 py-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-200 hover:text-red-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Reset</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSavePrivateProject()}
-                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
-                >
-                  <Save className="w-3 h-3" />
-                  <span>Save</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDownloadCleanPreview}
-                  className="px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-[10px] font-extrabold flex items-center gap-1 cursor-pointer"
-                >
-                  <Download className="w-3 h-3" />
-                  <span>PNG Preview</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleFullscreen}
-                  title="Fullscreen"
-                  className="p-1.5 rounded-lg bg-[#142038] border border-slate-700 text-slate-200 hover:text-[#F5C542] cursor-pointer"
-                >
-                  {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
-                </button>
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* 3D VIEWPORT WITH ORIGINAL/3D COMPARISON */}
@@ -2001,11 +2626,22 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
                       Demo Model
                     </span>
                   )}
+                  {beforeAfter3D === 'before' && (
+                    <span className="px-2.5 py-1 rounded-lg bg-amber-500 text-[#070C15] text-[10px] font-mono font-extrabold uppercase">
+                      BEFORE (BASE HOUSE)
+                    </span>
+                  )}
                 </div>
+
+                {confirmedSelections.length > 0 && (
+                  <div className="px-3 py-1 rounded-lg bg-black/80 backdrop-blur-md border border-emerald-500/50 text-[10px] font-mono font-bold text-emerald-300 shadow">
+                    {confirmedSelections.length} Item{confirmedSelections.length > 1 ? 's' : ''} • {totalCustomizedSqFt} sq.ft • {formatPrice(totalEstimatedPKR, true)}
+                  </div>
+                )}
               </div>
 
-              {/* BOTTOM TOOL MODE PROMPT */}
-              <div className="absolute bottom-3 left-3 z-10 pointer-events-none">
+              {/* BOTTOM TOOL MODE PROMPT + LIVE HOVER ARCHITECTURAL HUD */}
+              <div className="absolute bottom-3 left-3 right-3 flex flex-wrap items-center justify-between gap-2 z-10 pointer-events-none">
                 <div className="px-3 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 text-[11px] text-slate-200">
                   {drawRailingActive
                     ? `Draw Railing: Click points on 3D model (${drawnRailingPoints.length} pts placed)`
@@ -2013,6 +2649,15 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
                     ? `Calibrate Scale: Click 2 points of a known distance (${calibratingPoints.length}/2)`
                     : 'Click or tap any gate, grille, railing or stair to outline in blue & swap designs'}
                 </div>
+                {hoveredPartId && (() => {
+                  const hp = model.editableParts.find((p) => p.id === hoveredPartId);
+                  if (!hp) return null;
+                  return (
+                    <div className="px-3 py-1.5 rounded-full bg-cyan-950/90 backdrop-blur-md border border-cyan-400/70 text-[11px] font-mono font-bold text-cyan-200 shadow-lg">
+                      {hp.label} • {(hp.widthFt * calibration.scaleFactor).toFixed(1)}×{(hp.heightFt * calibration.scaleFactor).toFixed(1)}ft
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -2530,6 +3175,132 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
                           Cancel
                         </button>
                       </div>
+                    </div>
+                  )}
+
+                  {/* LIVE 3D STEEL FINISH, BACKING SHEET, GAUGE & RELIEF STUDIO */}
+                  {activePartSelection && (
+                    <div className="p-3 rounded-xl bg-[#070D19] border border-[#F5C542]/40 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-mono font-bold uppercase text-[#F5C542] flex items-center gap-1.5">
+                          <Palette className="w-3.5 h-3.5" />
+                          <span>Live 3D Steel Finish &amp; Backing</span>
+                        </span>
+                        <span className="text-[10px] font-mono text-emerald-300">
+                          {activePartSelection.steelGauge || '14G'}
+                        </span>
+                      </div>
+
+                      {/* Powder-Coat Color Swatches */}
+                      <div className="space-y-1">
+                        <div className="text-[10px] text-slate-400">Powder-Coat Finish Color</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {FINISH_COLOR_SWATCHES.map((sw) => {
+                            const active = (activePartSelection.customFinishColor || 'original') === sw.id;
+                            return (
+                              <button
+                                key={sw.id}
+                                type="button"
+                                title={sw.label}
+                                onClick={() =>
+                                  updateActiveSelectionStyle({
+                                    customFinishColor: sw.id,
+                                    finish: sw.id === 'original' ? activePartSelection.finish : `${sw.label} Powder Coat`,
+                                  })
+                                }
+                                className={`px-2 py-1 rounded-lg border text-[10px] font-bold flex items-center gap-1.5 cursor-pointer transition ${
+                                  active
+                                    ? 'bg-blue-600/25 border-[#F5C542] text-white'
+                                    : 'bg-[#0B1324] border-slate-700 text-slate-300 hover:border-slate-500'
+                                }`}
+                              >
+                                <span
+                                  className="w-3 h-3 rounded-full border border-white/30 shrink-0"
+                                  style={{ background: sw.hex }}
+                                />
+                                <span>{sw.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Backing Sheet Behind Ironwork / CNC */}
+                      <div className="space-y-1">
+                        <div className="text-[10px] text-slate-400">Backing Sheet / Cutout Mode</div>
+                        <div className="flex flex-wrap gap-1">
+                          {BACKING_STYLE_OPTIONS.map((bk) => {
+                            const active = (activePartSelection.backingStyle || 'auto') === bk.id;
+                            return (
+                              <button
+                                key={bk.id}
+                                type="button"
+                                onClick={() => updateActiveSelectionStyle({ backingStyle: bk.id })}
+                                className={`px-2 py-1 rounded-md border text-[10px] font-bold cursor-pointer transition ${
+                                  active
+                                    ? 'bg-[#F5C542] border-[#F5C542] text-[#070C15]'
+                                    : 'bg-[#0B1324] border-slate-700 text-slate-300 hover:border-[#F5C542]/60'
+                                }`}
+                              >
+                                {bk.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Steel Gauge & 3D Emboss Relief Depth */}
+                      <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-800/80">
+                        <div className="space-y-1">
+                          <div className="text-[10px] text-slate-400">Steel Gauge</div>
+                          <div className="flex gap-1">
+                            {(['16G', '14G', '12G'] as const).map((g) => {
+                              const active = (activePartSelection.steelGauge || '14G') === g;
+                              return (
+                                <button
+                                  key={g}
+                                  type="button"
+                                  onClick={() => updateActiveSelectionStyle({ steelGauge: g })}
+                                  className={`flex-1 py-1 rounded text-[10px] font-mono font-bold border cursor-pointer ${
+                                    active
+                                      ? 'bg-emerald-600 border-emerald-400 text-white'
+                                      : 'bg-[#0B1324] border-slate-700 text-slate-300'
+                                  }`}
+                                >
+                                  {g}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[10px] text-slate-400">
+                            <span>3D Relief</span>
+                            <span className="font-mono text-[#F5C542]">{(activePartSelection.reliefDepth ?? 1.0).toFixed(1)}×</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.5}
+                            max={1.8}
+                            step={0.1}
+                            value={activePartSelection.reliefDepth ?? 1.0}
+                            onChange={(e) => updateActiveSelectionStyle({ reliefDepth: Number(e.target.value) })}
+                            className="w-full accent-[#F5C542]"
+                          />
+                        </div>
+                      </div>
+
+                      {confirmedSelections.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={handleSyncFinishToAllSections}
+                          className="w-full py-1.5 rounded-lg bg-[#142038] hover:bg-blue-600/30 border border-blue-500/40 text-blue-200 text-[10px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                        >
+                          <Sparkles className="w-3 h-3 text-[#F5C542]" />
+                          <span>Sync Finish &amp; Gauge to All {confirmedSelections.length} Sections</span>
+                        </button>
+                      )}
                     </div>
                   )}
 

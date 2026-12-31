@@ -120,6 +120,15 @@ export interface HouseEditablePart {
   needsReview?: boolean;
 }
 
+export type LightingPreset = 'daylight' | 'golden_hour' | 'night_showcase';
+
+export type ProductBackingStyle =
+  | 'auto'
+  | 'open_cutout'
+  | 'matte_black_sheet'
+  | 'frosted_polycarbonate'
+  | 'teak_wpc';
+
 export interface PlacedProductSelection {
   partId: string;
   productId: string;
@@ -130,6 +139,14 @@ export interface PlacedProductSelection {
   pricePerSqFt: number;
   material: string;
   finish: string;
+  /** Optional live powder-coat color override ('original' keeps real product photo color) */
+  customFinishColor?: string;
+  /** Optional backing sheet behind CNC/ironwork cutout */
+  backingStyle?: ProductBackingStyle;
+  /** Optional 3D relief depth multiplier (0.5 - 2.0) */
+  reliefDepth?: number;
+  /** Selected steel gauge specification */
+  steelGauge?: '16G' | '14G' | '12G';
   assetMode: '3d_procedural' | '3d_glb' | '2d_image_preview';
   glbUrl?: string;
   transparentPngUrl?: string;
