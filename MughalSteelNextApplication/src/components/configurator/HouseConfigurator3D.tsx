@@ -55,6 +55,49 @@ interface SnapshotHistoryEntry {
   placements: Record<string, PlacedProductSelection>;
 }
 
+interface WebsiteCatalogChoice {
+  uid: string;
+  productId: string;
+  productCode: string;
+  name: string;
+  category: string;
+  itemType: string;
+  thumbnail: string;
+  pricePerSqFt: number;
+  material: string;
+  finish: string;
+  glbUrl?: string;
+  transparentPngUrl?: string;
+  inferredPartCategory: HousePartCategory;
+}
+
+function inferPartCategoryFromText(text: string): HousePartCategory {
+  const hay = text.toLowerCase();
+  if (hay.includes('spiral')) return 'spiral_stair';
+  if (hay.includes('stair')) return 'stair_railing';
+  if (hay.includes('balcony') || hay.includes('terrace') || hay.includes('balustrade') || hay.includes('railing')) {
+    return 'balcony_railing';
+  }
+  if (hay.includes('boundary') || hay.includes('wall grill') || hay.includes('fence')) return 'boundary_insert';
+  if (hay.includes('window')) return 'window_grille';
+  if (
+    hay.includes('louver') ||
+    hay.includes('facade') ||
+    hay.includes('cladding') ||
+    hay.includes('panel') ||
+    hay.includes('jaali') ||
+    hay.includes('screen') ||
+    hay.includes('shed') ||
+    hay.includes('canopy') ||
+    hay.includes('partition')
+  ) {
+    return 'facade_panel';
+  }
+  if (hay.includes('door') || hay.includes('wicket') || hay.includes('pedestrian')) return 'pedestrian_gate';
+  if (hay.includes('grill') && !hay.includes('gate')) return 'window_grille';
+  return 'main_gate';
+}
+
 const UNIT_TO_FEET: Record<MeasurementUnit, number> = {
   ft: 1,
   m: 3.28084,
@@ -71,7 +114,7 @@ function formatSpan(feet: number, unit: MeasurementUnit, calibrated: boolean): s
 export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
   onSwitchTo2DFallback,
 }) => {
-  const { products, addStudio3DDesign, getWhatsAppUrl } = useData();
+  const { products, categories, whatIsYourProject, addStudio3DDesign, getWhatsAppUrl } = useData();
   const { user } = useAuth();
   const { addStudio3DDesignToCart, setCartOpen } = useCart();
   const { formatPrice } = useCurrency();
@@ -151,6 +194,12 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
   // Private Saved Projects Drawer
   const [savedProjectsOpen, setSavedProjectsOpen] = useState<boolean>(false);
   const [savedProjects, setSavedProjects] = useState<PrivateHouseProject[]>([]);
+
+  // 3-Step Website Catalog → 3D Model Picker State (Category -> Product Type -> Item)
+  const [catalogCategory, setCatalogCategory] = useState<string>('All');
+  const [catalogProductType, setCatalogProductType] = useState<string>('All');
+  const [catalogSearch, setCatalogSearch] = useState<string>('');
+  const [lockToSelectedSection, setLockToSelectedSection] = useState<boolean>(false);
 
   // Toast & UI feedback
   const [toast, setToast] = useState<string | null>(null);
@@ -711,7 +760,6 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
     if (!selectedPart) return;
     const fitWarning = checkProductFitForPart(selectedPart, prod.name);
     const hasGlb = Boolean((prod as any).glbUrl);
-    const hasPng = Boolean((prod as any).transparentPngUrl);
     const sel: PlacedProductSelection = {
       partId: selectedPart.id,
       productId: prod.id,
@@ -722,7 +770,7 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
       pricePerSqFt: prod.pricePerSqFt || 2500,
       material: prod.materials?.[0] || 'Mild Steel',
       finish: prod.finishes?.[0] || 'Electrostatic Powder Coat',
-      assetMode: hasGlb ? '3d_glb' : hasPng ? '2d_image_preview' : '3d_procedural',
+      assetMode: hasGlb ? '3d_glb' : '3d_procedural',
       glbUrl: (prod as any).glbUrl,
       transparentPngUrl: (prod as any).transparentPngUrl,
       fitWarning,
@@ -730,6 +778,229 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
       updatedAt: Date.now(),
     };
     setPreviewSelection(sel);
+  };
+
+  // =========================================================================
+  // 3-STEP WEBSITE CATALOG (CATEGORY -> PRODUCT TYPE -> ITEM) -> AUTO 3D MODEL
+  // Combines live website `products` AND `whatIsYourProject` subcategories/designs!
+  // =========================================================================
+  const allWebsiteCatalogChoices = useMemo<WebsiteCatalogChoice[]>(() => {
+    const list: WebsiteCatalogChoice[] = [];
+    const seen = new Set<string>();
+
+    const pushChoice = (c: WebsiteCatalogChoice) => {
+      if (!c.name) return;
+      const key = `${c.category.toLowerCase()}::${c.itemType.toLowerCase()}::${(c.productCode || c.name).toLowerCase()}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(c);
+    };
+
+    // 1. Live Mughal Steel Website Products
+    for (const p of products) {
+      const cat = String(p.category || 'Modern Home').trim();
+      const itemType = String(p.subcategory || p.item || 'Front Gates').trim();
+      const thumb = p.frontImage || p.images?.[0] || '';
+      pushChoice({
+        uid: `prod-${p.id}`,
+        productId: p.id,
+        productCode: p.productCode || 'MSF',
+        name: p.name,
+        category: cat,
+        itemType,
+        thumbnail: thumb,
+        pricePerSqFt: p.pricePerSqFt || 2500,
+        material: p.materials?.[0] || 'Mild Steel',
+        finish: p.finishes?.[0] || 'Electrostatic Powder Coat',
+        glbUrl: p.glbUrl,
+        transparentPngUrl: p.transparentPngUrl,
+        inferredPartCategory: inferPartCategoryFromText(`${itemType} ${p.item || ''} ${p.name}`),
+      });
+    }
+
+    // 2. Live Website "What Is Your Project" Categories -> Subcategories -> Designs
+    for (const projCat of whatIsYourProject || []) {
+      const catName = String(projCat.category || projCat.title || 'Modern Home').trim();
+      for (const sub of projCat.subcategories || []) {
+        const subTitle = String(sub.title || projCat.primaryItem || 'Front Gates').trim();
+        for (const des of sub.designs || []) {
+          const linked = products.find(
+            (p) =>
+              (des.associatedProductId && p.id === des.associatedProductId) ||
+              (des.associatedProductCode && p.productCode === des.associatedProductCode) ||
+              (des.productCode && p.productCode === des.productCode)
+          );
+          const thumb = des.image || des.images?.[0] || linked?.frontImage || linked?.images?.[0] || sub.image || '';
+          pushChoice({
+            uid: `wiyp-${projCat.id}-${sub.id}-${des.id}`,
+            productId: linked?.id || des.id,
+            productCode: des.productCode || des.associatedProductCode || linked?.productCode || 'MSF',
+            name: des.title || linked?.name || subTitle,
+            category: catName,
+            itemType: subTitle,
+            thumbnail: thumb,
+            pricePerSqFt: des.pricePerSqFt || des.basePrice || linked?.pricePerSqFt || 2600,
+            material: des.materials?.[0] || linked?.materials?.[0] || 'Mild Steel',
+            finish: des.finishes?.[0] || des.finishSpec || linked?.finishes?.[0] || 'Electrostatic Powder Coat',
+            glbUrl: linked?.glbUrl,
+            transparentPngUrl: linked?.transparentPngUrl,
+            inferredPartCategory: inferPartCategoryFromText(`${subTitle} ${des.itemType || ''} ${des.title}`),
+          });
+        }
+      }
+      for (const des of projCat.designs || []) {
+        const subTitle = String(des.subcategory || des.itemType || projCat.primaryItem || 'Front Gates').trim();
+        const linked = products.find(
+          (p) =>
+            (des.associatedProductId && p.id === des.associatedProductId) ||
+            (des.productCode && p.productCode === des.productCode)
+        );
+        const thumb = des.image || des.images?.[0] || linked?.frontImage || linked?.images?.[0] || projCat.image || '';
+        pushChoice({
+          uid: `wiyp-root-${projCat.id}-${des.id}`,
+          productId: linked?.id || des.id,
+          productCode: des.productCode || des.associatedProductCode || linked?.productCode || 'MSF',
+          name: des.title || linked?.name || subTitle,
+          category: catName,
+          itemType: subTitle,
+          thumbnail: thumb,
+          pricePerSqFt: des.pricePerSqFt || des.basePrice || linked?.pricePerSqFt || 2600,
+          material: des.materials?.[0] || linked?.materials?.[0] || 'Mild Steel',
+          finish: des.finishes?.[0] || des.finishSpec || linked?.finishes?.[0] || 'Electrostatic Powder Coat',
+          glbUrl: linked?.glbUrl,
+          transparentPngUrl: linked?.transparentPngUrl,
+          inferredPartCategory: inferPartCategoryFromText(`${subTitle} ${des.title}`),
+        });
+      }
+    }
+
+    return list;
+  }, [products, whatIsYourProject]);
+
+  // Step 1 Categories list (Website project categories + product categories)
+  const catalogCategoryOptions = useMemo<string[]>(() => {
+    const ordered: string[] = [];
+    const addUnique = (name?: string) => {
+      const clean = (name || '').trim();
+      if (clean && !ordered.includes(clean)) ordered.push(clean);
+    };
+    (whatIsYourProject || []).forEach((w) => addUnique(w.category || w.title));
+    (categories || []).forEach((c) => addUnique(c.name));
+    allWebsiteCatalogChoices.forEach((c) => addUnique(c.category));
+    return ordered.filter((cat) => allWebsiteCatalogChoices.some((item) => item.category === cat));
+  }, [whatIsYourProject, categories, allWebsiteCatalogChoices]);
+
+  // Step 2 Product Types / Subcategories filtered by Step 1 Category
+  const catalogProductTypeOptions = useMemo<string[]>(() => {
+    const subset =
+      catalogCategory === 'All'
+        ? allWebsiteCatalogChoices
+        : allWebsiteCatalogChoices.filter((c) => c.category === catalogCategory);
+    const ordered: string[] = [];
+    for (const c of subset) {
+      if (c.itemType && !ordered.includes(c.itemType)) ordered.push(c.itemType);
+    }
+    return ordered;
+  }, [allWebsiteCatalogChoices, catalogCategory]);
+
+  // Step 3 Items / Designs filtered by Step 1 Category + Step 2 Product Type + Search
+  const filteredCatalogItems = useMemo<WebsiteCatalogChoice[]>(() => {
+    const q = catalogSearch.trim().toLowerCase();
+    return allWebsiteCatalogChoices.filter((c) => {
+      if (catalogCategory !== 'All' && c.category !== catalogCategory) return false;
+      if (catalogProductType !== 'All' && c.itemType !== catalogProductType) return false;
+      if (q) {
+        const hay = `${c.name} ${c.productCode} ${c.itemType} ${c.category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [allWebsiteCatalogChoices, catalogCategory, catalogProductType, catalogSearch]);
+
+  // Convert ANY website catalog item directly into a 3D model placed on the house!
+  const handleSelectWebsiteItemFor3D = (choice: WebsiteCatalogChoice, mode: 'preview' | 'apply') => {
+    if (!model) return;
+
+    // 1. Determine which 3D house section receives this converted 3D item
+    let targetPart: HouseEditablePart | undefined = undefined;
+    if (lockToSelectedSection && selectedPart) {
+      targetPart = selectedPart;
+    } else if (selectedPart && selectedPart.category === choice.inferredPartCategory) {
+      targetPart = selectedPart;
+    } else {
+      targetPart = model.editableParts.find((p) => p.category === choice.inferredPartCategory);
+    }
+
+    // 2. If house doesn't have a section of this category yet, create one cleanly on the 3D house!
+    let nextModel = model;
+    if (!targetPart) {
+      const cat = choice.inferredPartCategory;
+      const meta = HOUSE_PART_CATEGORY_META[cat];
+      const halfD = model.houseDepthFt / 2;
+      const halfW = model.houseWidthFt / 2;
+      const isRailing = cat === 'balcony_railing' || cat === 'stair_railing';
+      const isSpiral = cat === 'spiral_stair';
+      const pos: Vec3 = isSpiral
+        ? { x: -halfW - 3.2, y: 0, z: 4 }
+        : cat === 'main_gate' || cat === 'pedestrian_gate' || cat === 'boundary_insert'
+        ? { x: 0, y: meta.defaultHeightFt / 2, z: halfD + 9.5 }
+        : { x: 0, y: model.storeyHeightFt * 0.58, z: halfD + 0.28 };
+
+      targetPart = {
+        id: `part-auto-${cat}-${Date.now()}`,
+        category: cat,
+        label: `${meta.label} (${choice.itemType})`,
+        side: isSpiral ? 'left' : 'front',
+        mountingRule: meta.mountingRule,
+        position: pos,
+        rotationY: isSpiral ? -Math.PI / 2 : 0,
+        widthFt: isSpiral ? 5.2 : cat === 'main_gate' ? 12 : 8,
+        heightFt: isSpiral ? model.storeyHeightFt : meta.defaultHeightFt,
+        depthFt: isSpiral ? 5.2 : 0.25,
+        landingHeightFt: isSpiral ? model.storeyHeightFt : undefined,
+        pathPoints: isRailing
+          ? [
+              { x: -6, y: model.storeyHeightFt + 0.3, z: halfD + 1.5 },
+              { x: 6, y: model.storeyHeightFt + 0.3, z: halfD + 1.5 },
+            ]
+          : undefined,
+        observed: true,
+        isCustomAdded: true,
+      };
+      nextModel = { ...model, editableParts: [...model.editableParts, targetPart] };
+      setModel(nextModel);
+    }
+
+    const fitWarning = checkProductFitForPart(targetPart, choice.name);
+    const sel: PlacedProductSelection = {
+      partId: targetPart.id,
+      productId: choice.productId,
+      productCode: choice.productCode || 'MSF',
+      productName: choice.name,
+      category: targetPart.category,
+      thumbnail: choice.thumbnail,
+      pricePerSqFt: choice.pricePerSqFt || 2500,
+      material: choice.material || 'Mild Steel',
+      finish: choice.finish || 'Electrostatic Powder Coat',
+      assetMode: choice.glbUrl ? '3d_glb' : '3d_procedural',
+      glbUrl: choice.glbUrl,
+      transparentPngUrl: choice.transparentPngUrl,
+      fitWarning,
+      confirmed: mode === 'apply',
+      updatedAt: Date.now(),
+    };
+
+    setSelectedPartId(targetPart.id);
+
+    if (mode === 'apply') {
+      pushHistory();
+      setPlacements((prev) => ({ ...prev, [targetPart!.id]: sel }));
+      setPreviewSelection(null);
+      showToast(`Converted ${choice.productCode} (${choice.name}) into 3D model & applied on ${targetPart.label}!`);
+    } else {
+      setPreviewSelection(sel);
+      showToast(`Converted ${choice.productCode} into 3D preview on ${targetPart.label}. Click "Apply Design" to lock!`);
+    }
   };
 
   const handleApplyProduct = () => {
@@ -1105,7 +1376,24 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
 
     const studioLines = confirmedSelections.map((sel) => {
       const part = model.editableParts.find((p) => p.id === sel.partId)!;
-      const matchedProd = products.find((p) => p.id === sel.productId) || products[0];
+      const foundProd =
+        products.find((p) => p.id === sel.productId) ||
+        products.find((p) => p.productCode === sel.productCode);
+      const matchedProd: Product = foundProd || {
+        ...(products[0] || {}),
+        id: sel.productId,
+        productCode: sel.productCode,
+        name: sel.productName,
+        slug: sel.productCode.toLowerCase(),
+        category: 'Modern Home',
+        item: HOUSE_PART_CATEGORY_META[sel.category].label,
+        description: sel.productName,
+        pricePerSqFt: sel.pricePerSqFt || 2500,
+        images: sel.thumbnail ? [sel.thumbnail] : [],
+        frontImage: sel.thumbnail,
+        materials: [sel.material || 'Mild Steel'],
+        finishes: [sel.finish || 'Electrostatic Powder Coat'],
+      };
       const wFt = Number((part.widthFt * sf).toFixed(2));
       const hFt = Number((part.heightFt * sf).toFixed(2));
       return computeStudioLine({
@@ -1970,11 +2258,213 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
                       }`}
                     >
                       <span>{part.label}</span>
+                      {placed && <span className="px-1 rounded bg-emerald-500/30 text-emerald-200 text-[9px] font-mono">3D ✓</span>}
                       {part.needsReview && <span className="px-1 rounded bg-amber-500 text-black text-[9px]">Review</span>}
                       {!part.observed && <span className="text-[9px] text-amber-300">(Est.)</span>}
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* ============================================================ */}
+            {/* 3-STEP WEBSITE CATALOG -> AUTOMATIC 3D MODEL CONVERTER       */}
+            {/* Step 1: Category -> Step 2: Product Type -> Step 3: Item     */}
+            {/* ============================================================ */}
+            <div className="bg-[#0B1324] border border-[#F5C542]/45 rounded-2xl p-4 space-y-4 shadow-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#F5C542]/15 border border-[#F5C542]/50 text-[#F5C542] flex items-center justify-center shrink-0">
+                    <Layers className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs sm:text-sm font-extrabold text-white tracking-tight">
+                      Website Items → Auto 3D Model Converter
+                    </h3>
+                    <p className="text-[11px] text-slate-400">
+                      Select Category → Product Type → Item from Mughal Steel catalog. Every item auto-converts into a real 3D model on your house!
+                    </p>
+                  </div>
+                </div>
+
+                {selectedPart && (
+                  <label className="flex items-center gap-1.5 text-[10px] font-mono text-blue-300 bg-blue-950/50 border border-blue-500/40 px-2.5 py-1.5 rounded-lg cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={lockToSelectedSection}
+                      onChange={(e) => setLockToSelectedSection(e.target.checked)}
+                      className="accent-blue-500"
+                    />
+                    <span>Place on selected: {selectedPart.label}</span>
+                  </label>
+                )}
+              </div>
+
+              {/* STEP 1: SELECT CATEGORY */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-[#F5C542] font-bold">
+                  Step 1 — Select Category ({catalogCategoryOptions.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCatalogCategory('All');
+                      setCatalogProductType('All');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      catalogCategory === 'All'
+                        ? 'bg-[#F5C542] border-[#F5C542] text-[#070C15] shadow'
+                        : 'bg-[#121D33] border-slate-700 text-slate-300 hover:border-[#F5C542]/70'
+                    }`}
+                  >
+                    All Categories
+                  </button>
+                  {catalogCategoryOptions.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setCatalogCategory(cat);
+                        setCatalogProductType('All');
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        catalogCategory === cat
+                          ? 'bg-[#F5C542] border-[#F5C542] text-[#070C15] shadow'
+                          : 'bg-[#121D33] border-slate-700 text-slate-300 hover:border-[#F5C542]/70'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* STEP 2: SELECT PRODUCT / SUBCATEGORY */}
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-blue-300 font-bold">
+                  Step 2 — Select Product Type ({catalogProductTypeOptions.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCatalogProductType('All')}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                      catalogProductType === 'All'
+                        ? 'bg-blue-600 border-blue-400 text-white shadow'
+                        : 'bg-[#121D33] border-slate-700 text-slate-300 hover:border-blue-400'
+                    }`}
+                  >
+                    All Products
+                  </button>
+                  {catalogProductTypeOptions.map((ptype) => (
+                    <button
+                      key={ptype}
+                      type="button"
+                      onClick={() => setCatalogProductType(ptype)}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer ${
+                        catalogProductType === ptype
+                          ? 'bg-blue-600 border-blue-400 text-white shadow'
+                          : 'bg-[#121D33] border-slate-700 text-slate-300 hover:border-blue-400'
+                      }`}
+                    >
+                      {ptype}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* STEP 3: SELECT ITEM -> CONVERT TO 3D MODEL ON HOUSE */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-emerald-300 font-bold">
+                    Step 3 — Select Item to Convert to 3D ({filteredCatalogItems.length} designs)
+                  </div>
+                  <input
+                    type="text"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Search code or item name (e.g. MFG, CNC, Glass)..."
+                    className="w-full sm:w-64 px-3 py-1.5 rounded-lg bg-[#070D19] border border-slate-700 focus:border-[#F5C542] text-xs text-white outline-none"
+                  />
+                </div>
+
+                {filteredCatalogItems.length === 0 ? (
+                  <div className="p-5 rounded-xl bg-[#070D19] border border-dashed border-slate-700 text-center text-xs text-slate-400">
+                    No website items match this filter. Try switching Category or clearing search.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 max-h-[340px] overflow-y-auto pr-1">
+                    {filteredCatalogItems.map((choice) => {
+                      const isPreviewing = previewSelection?.productId === choice.productId && previewSelection?.productName === choice.name;
+                      const isAppliedSomewhere = Object.values(placements).some(
+                        (p) => p.confirmed && p.productId === choice.productId && p.productName === choice.name
+                      );
+                      const targetMeta = HOUSE_PART_CATEGORY_META[choice.inferredPartCategory];
+                      return (
+                        <div
+                          key={choice.uid}
+                          onClick={() => handleSelectWebsiteItemFor3D(choice, 'preview')}
+                          className={`group rounded-xl border p-2 transition cursor-pointer flex flex-col gap-1.5 ${
+                            isPreviewing
+                              ? 'bg-blue-600/20 border-blue-400 ring-1 ring-blue-400'
+                              : isAppliedSomewhere
+                              ? 'bg-emerald-500/15 border-emerald-400'
+                              : 'bg-[#070D19] border-slate-800 hover:border-[#F5C542]/70'
+                          }`}
+                        >
+                          <div className="relative w-full h-24 rounded-lg overflow-hidden bg-black border border-slate-800">
+                            {choice.thumbnail ? (
+                              <img
+                                src={choice.thumbnail}
+                                alt={choice.name}
+                                loading="lazy"
+                                className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-500 font-mono">
+                                3D STEEL
+                              </div>
+                            )}
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/80 border border-[#F5C542]/60 text-[#F5C542] text-[9px] font-mono font-bold">
+                              3D Ready
+                            </span>
+                            {isAppliedSomewhere && (
+                              <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-mono font-bold">
+                                Applied ✓
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[10px] font-mono font-bold text-[#F5C542] truncate">
+                                {choice.productCode}
+                              </span>
+                              <span className="text-[9px] text-slate-400 truncate">{targetMeta.shortLabel}</span>
+                            </div>
+                            <div className="text-[11px] font-bold text-white line-clamp-1">{choice.name}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              Rs. {(choice.pricePerSqFt || 2500).toLocaleString()}/sq.ft
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleSelectWebsiteItemFor3D(choice, 'apply');
+                            }}
+                            className="w-full py-1.5 rounded-lg bg-[#F5C542] hover:brightness-110 text-[#070C15] text-[10px] font-extrabold uppercase tracking-wide flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Box className="w-3 h-3" />
+                            <span>Add in 3D</span>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -2009,12 +2499,14 @@ export const HouseConfigurator3D: React.FC<HouseConfigurator3DProps> = ({
                   {/* Preview Apply / Cancel Bar */}
                   {previewSelection && (
                     <div className="p-3 rounded-xl bg-blue-600/15 border border-blue-500/60 space-y-2">
-                      <div className="text-xs font-bold text-blue-200">
-                        Previewing: {previewSelection.productCode} — {previewSelection.productName}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-blue-200">
+                          Previewing: {previewSelection.productCode} — {previewSelection.productName}
+                        </div>
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/50 text-emerald-200 text-[9px] font-mono font-bold shrink-0">
+                          3D Converted ✓
+                        </span>
                       </div>
-                      {previewSelection.assetMode === '2d_image_preview' && (
-                        <div className="text-[10px] text-amber-300 font-mono">Image-only preview (2D overlay on 3D frame)</div>
-                      )}
                       {previewSelection.fitWarning && (
                         <div className="p-2 rounded bg-amber-500/20 border border-amber-500/50 text-[11px] text-amber-200 flex items-start gap-1.5">
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
