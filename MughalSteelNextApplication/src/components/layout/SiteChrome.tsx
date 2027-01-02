@@ -72,12 +72,8 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
     };
 
     const timer = window.setTimeout(() => {
-      if ('requestIdleCallback' in window) {
-        (window as any).requestIdleCallback(() => void startEnhancements(), { timeout: 2000 });
-      } else {
-        void startEnhancements();
-      }
-    }, 1500);
+      void startEnhancements();
+    }, 180);
 
     return () => {
       cancelled = true;
@@ -103,7 +99,7 @@ export function SiteChrome({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      {showNav && idleReady && <LuxuryMotionChrome />}
+      {showNav && <LuxuryMotionChrome />}
       {showNav && <Header />}
       {showNav && idleReady && <CartDrawer />}
 
